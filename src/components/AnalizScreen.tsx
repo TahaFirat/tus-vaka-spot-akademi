@@ -3,9 +3,9 @@ import {
   Award,
   BarChart3,
   Bell,
-  Compass,
   Download,
   Flame,
+  Gift,
   HelpCircle,
   Layers,
   RotateCcw,
@@ -20,10 +20,12 @@ import {
 } from '../data/tusMedicalRepository';
 import {
   cancelDailyTusReminder,
+  getNativePlatform,
   scheduleDailyTusReminder,
   shareClinicalSummary,
   triggerHaptic,
 } from '../services/nativeBridge';
+import { redeemGiftCoupon } from '../services/couponService';
 import {
   calculateEstimatedTusScore,
   calculateOsymNet,
@@ -39,9 +41,9 @@ interface AnalizScreenProps {
   onUpdateStudyState: (updater: (prev: TusStudyState) => TusStudyState) => void;
   onJumpToMistakes: (mode: 'vaka' | 'spot') => void;
   onOpenPaywall: (reason?: string) => void;
+  onCouponUnlocked?: () => void;
   onOpenGuide?: (tab?: 'puan' | 'dagilim' | 'sistem') => void;
   onResetProgress: () => void;
-  onReplayOnboarding: () => void;
 }
 
 export const AnalizScreen: React.FC<AnalizScreenProps> = ({
@@ -50,16 +52,30 @@ export const AnalizScreen: React.FC<AnalizScreenProps> = ({
   isLight,
   onUpdateStudyState,
   onJumpToMistakes,
-  onOpenPaywall,
+  onCouponUnlocked,
   onOpenGuide,
   onResetProgress,
-  onReplayOnboarding,
 }) => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [importMessage, setImportMessage] = useState<string | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
   const [reminderHour, setReminderHour] = useState<number>(20);
   const [reminderStatusMsg, setReminderStatusMsg] = useState<string | null>(null);
+  const [couponCode, setCouponCode] = useState('');
+  const [couponFeedback, setCouponFeedback] = useState<{ ok: boolean; msg: string } | null>(null);
+  const showGiftCoupon = !isPro && getNativePlatform() !== 'ios';
+
+  const handleApplyCoupon = () => {
+    const res = redeemGiftCoupon(couponCode);
+    setCouponFeedback({ ok: res.ok, msg: res.message });
+    if (res.ok) {
+      triggerHaptic('success');
+      setCouponCode('');
+      onCouponUnlocked?.();
+    } else {
+      triggerHaptic('error');
+    }
+  };
 
   useEffect(() => {
     const onRemStatus = (e: Event) => {
@@ -445,15 +461,6 @@ export const AnalizScreen: React.FC<AnalizScreenProps> = ({
             <BarChart3 className="w-4 h-4 text-[#2563EB]" />
             <span>Branş Bazlı Ustalık</span>
           </div>
-          {!isPro && (
-            <button
-              type="button"
-              onClick={() => onOpenPaywall()}
-              className="h-8 px-2.5 rounded-lg bg-amber-500/15 text-amber-600 text-xs font-extrabold"
-            >
-              PRO’ya Geç
-            </button>
-          )}
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
@@ -517,7 +524,7 @@ export const AnalizScreen: React.FC<AnalizScreenProps> = ({
                   triggerHaptic('light');
                   onOpenGuide('puan');
                 }}
-                className={`h-10 inline-flex items-center gap-1.5 px-3 rounded-xl border text-xs font-extrabold transition ${
+                className={`h-9 inline-flex items-center gap-1.5 px-3 rounded-xl border text-xs font-extrabold transition ${
                   isLight
                     ? 'bg-slate-50 border-slate-200 text-slate-700'
                     : 'bg-[#0A0E17] border-white/10 text-slate-200'
@@ -527,19 +534,51 @@ export const AnalizScreen: React.FC<AnalizScreenProps> = ({
                 <span>Puan Rehberi</span>
               </button>
             )}
-            <button
-              type="button"
-              onClick={() => {
-                triggerHaptic('light');
-                onReplayOnboarding();
-              }}
-              className="h-10 inline-flex items-center gap-1.5 px-3.5 rounded-xl bg-[#2563EB] hover:bg-blue-700 text-white text-xs font-extrabold transition active:scale-[0.98]"
-            >
-              <Compass className="w-4 h-4" />
-              <span>Ders Seçimi</span>
-            </button>
           </div>
         </div>
+
+        {/* Hediye / Davet Kupon Kodu (Android & Web) */}
+        {showGiftCoupon && (
+          <div className="pt-2 border-t border-slate-500/15 space-y-1.5">
+            <div className="flex items-center gap-1.5 text-xs font-extrabold">
+              <Gift className="w-4 h-4 text-emerald-500 shrink-0" />
+              <span>Hediye Kupon Kodu</span>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <input
+                type="text"
+                value={couponCode}
+                onChange={(e) => setCouponCode(e.target.value.toUpperCase())}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') handleApplyCoupon();
+                }}
+                placeholder="Kupon kodunu girin (örn: TUS2027-...)"
+                autoCapitalize="characters"
+                className={`h-10 flex-1 min-w-0 rounded-xl px-3 text-xs font-bold tracking-wide border outline-none ${
+                  isLight
+                    ? 'bg-slate-50 border-slate-200 text-slate-900 placeholder:text-slate-400 focus:border-emerald-500'
+                    : 'bg-[#0A0E17] border-white/10 text-slate-100 placeholder:text-slate-500 focus:border-emerald-400'
+                }`}
+              />
+              <button
+                type="button"
+                onClick={handleApplyCoupon}
+                className="h-10 px-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold shrink-0 transition active:scale-[0.98]"
+              >
+                Uygula
+              </button>
+            </div>
+            {couponFeedback && (
+              <div
+                className={`text-[11px] font-bold ${
+                  couponFeedback.ok ? 'text-emerald-500' : 'text-rose-500'
+                }`}
+              >
+                {couponFeedback.msg}
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Günlük Hatırlatıcı & Karne Paylaşımı */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2 border-t border-slate-500/15 text-xs">

@@ -450,7 +450,7 @@ const DenemeRehberScreenInner: React.FC<DenemeRehberScreenProps> = ({
           }`}
         >
           <Calculator className="w-4 h-4 shrink-0" />
-          <span className="truncate">Hesaplayıcı</span>
+          <span className="truncate">Hesapla</span>
         </button>
 
         <button

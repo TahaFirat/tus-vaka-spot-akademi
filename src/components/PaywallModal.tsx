@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import {
   Check,
   Crown,
+  Gift,
   RotateCcw,
   ShieldCheck,
   Sparkles,
@@ -24,6 +25,7 @@ import {
   restoreLifetimePro,
   triggerHaptic,
 } from '../services/nativeBridge';
+import { redeemGiftCoupon } from '../services/couponService';
 
 interface PaywallModalProps {
   isOpen: boolean;
@@ -56,7 +58,25 @@ export const PaywallModal: React.FC<PaywallModalProps> = ({
   const [loading, setLoading] = useState<'purchase' | 'restore' | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [statusTone, setStatusTone] = useState<'success' | 'error'>('success');
-  const isAndroid = getNativePlatform() === 'android';
+  const [showCouponBox, setShowCouponBox] = useState(false);
+  const [couponCode, setCouponCode] = useState('');
+  const platform = getNativePlatform();
+  const isAndroid = platform === 'android';
+  const showGiftCouponOption = platform !== 'ios';
+
+  const handleRedeemCoupon = () => {
+    const res = redeemGiftCoupon(couponCode);
+    setStatusTone(res.ok ? 'success' : 'error');
+    setStatusMessage(res.message);
+    if (res.ok) {
+      triggerHaptic('success');
+      setCouponCode('');
+      onUnlocked();
+      window.setTimeout(() => onClose(), 650);
+    } else {
+      triggerHaptic('error');
+    }
+  };
 
   const isPlanAvailable = (productId: string) => {
     if (!availableProductIds || availableProductIds.length === 0) return true;
@@ -398,27 +418,74 @@ export const PaywallModal: React.FC<PaywallModalProps> = ({
           )}
 
           <div
-            className={`pt-2 border-t flex flex-col items-center gap-1.5 ${
+            className={`pt-2 border-t flex flex-col items-center gap-2 ${
               isLight ? 'border-slate-100' : 'border-white/8'
             }`}
           >
-            <button
-              type="button"
-              disabled={loading !== null}
-              onClick={handleRestore}
-              className={`inline-flex items-center gap-1.5 text-xs font-bold transition ${
-                isLight
-                  ? 'text-blue-600 hover:text-blue-700'
-                  : 'text-blue-400 hover:text-blue-300'
-              }`}
-            >
-              <RotateCcw className="w-3.5 h-3.5 shrink-0" />
-              <span>
-                {loading === 'restore'
-                  ? 'Kontrol Ediliyor...'
-                  : 'Satın Alımları Geri Yükle'}
-              </span>
-            </button>
+            <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5">
+              <button
+                type="button"
+                disabled={loading !== null}
+                onClick={handleRestore}
+                className={`inline-flex items-center gap-1.5 text-xs font-bold transition ${
+                  isLight
+                    ? 'text-blue-600 hover:text-blue-700'
+                    : 'text-blue-400 hover:text-blue-300'
+                }`}
+              >
+                <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+                <span>
+                  {loading === 'restore'
+                    ? 'Kontrol Ediliyor...'
+                    : 'Satın Alımları Geri Yükle'}
+                </span>
+              </button>
+
+              {showGiftCouponOption && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('light');
+                    setShowCouponBox((v) => !v);
+                  }}
+                  className={`inline-flex items-center gap-1.5 text-xs font-bold transition ${
+                    isLight
+                      ? 'text-emerald-600 hover:text-emerald-700'
+                      : 'text-emerald-400 hover:text-emerald-300'
+                  }`}
+                >
+                  <Gift className="w-3.5 h-3.5 shrink-0" />
+                  <span>Hediye Kuponu Gir</span>
+                </button>
+              )}
+            </div>
+
+            {showGiftCouponOption && showCouponBox && (
+              <div className="w-full flex items-center gap-1.5 pt-0.5">
+                <input
+                  type="text"
+                  value={couponCode}
+                  onChange={(e) => setCouponCode(e.target.value.toUpperCase())}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') handleRedeemCoupon();
+                  }}
+                  placeholder="Kupon kodu (örn: TUS2027-...)"
+                  autoCapitalize="characters"
+                  className={`flex-1 min-w-0 h-10 rounded-xl px-3 text-xs font-bold tracking-wide border outline-none transition ${
+                    isLight
+                      ? 'bg-slate-50 border-slate-200 text-slate-900 placeholder:text-slate-400 focus:border-emerald-500'
+                      : 'bg-white/[0.05] border-white/12 text-slate-100 placeholder:text-slate-500 focus:border-emerald-400'
+                  }`}
+                />
+                <button
+                  type="button"
+                  onClick={handleRedeemCoupon}
+                  className="h-10 px-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold shrink-0 transition active:scale-[0.98]"
+                >
+                  Uygula
+                </button>
+              </div>
+            )}
 
             <div
               className={`flex flex-wrap items-center justify-center gap-x-2 text-[10.5px] ${

@@ -19,13 +19,13 @@ import {
 } from 'lucide-react';
 import {
   DifficultyLevel,
+  getSpotTopic,
   matchesSpotSearch,
+  STATIC_BRANCH_TOPICS,
   TUS_BRANCHES,
   TUS_SPOT_CARDS,
   TusBranchId,
-  TusSessionType,
 } from '../data/tusMedicalRepository';
-import { BRANCH_VISUALS } from '../data/branchVisuals';
 import {
   DAILY_FREE_SPOT_LIMIT,
   triggerHaptic,
@@ -48,6 +48,7 @@ interface DogruYanlisScreenProps {
   onOpenPaywall: (reason?: string) => void;
   initialBasket?: 'all' | 'osym_twin' | 'unsolved' | 'wrong' | 'correct' | 'bookmarked';
   initialBranch?: 'ALL' | TusBranchId;
+  initialTopic?: string;
   onBranchChange?: (branchId: 'ALL' | TusBranchId) => void;
   onBackToSubjects?: () => void;
 }
@@ -63,47 +64,78 @@ const DogruYanlisScreenInner: React.FC<DogruYanlisScreenProps> = ({
   onOpenPaywall,
   initialBasket = 'unsolved',
   initialBranch = 'ALL',
-  onBranchChange,
+  initialTopic = 'ALL',
   onBackToSubjects,
 }) => {
-  const [sessionFilter, setSessionFilter] = useState<'ALL' | TusSessionType>('ALL');
   const [branchFilter, setBranchFilter] = useState<'ALL' | TusBranchId>(initialBranch);
+  const [topicFilter, setTopicFilter] = useState<string>(initialTopic);
   const [difficultyFilter, setDifficultyFilter] = useState<'ALL' | DifficultyLevel>('ALL');
+
+  const scopedPool = useMemo(() => {
+    return TUS_SPOT_CARDS.filter((s) => {
+      if (branchFilter !== 'ALL' && s.branchId !== branchFilter) return false;
+      if (topicFilter !== 'ALL' && getSpotTopic(s) !== topicFilter) return false;
+      return true;
+    });
+  }, [branchFilter, topicFilter]);
+
   const resolvedDefaultBasket = useMemo(() => {
     if (initialBasket !== 'all' && initialBasket !== 'unsolved') return initialBasket;
-    return TUS_SPOT_CARDS.some((s) => !spotAnswers[s.id]) ? 'unsolved' : 'all';
-  }, [initialBasket]);
+    return scopedPool.some((s) => !spotAnswers[s.id]) ? 'unsolved' : 'all';
+  }, [initialBasket, scopedPool]);
   const [basketFilter, setBasketFilter] = useState<
     'all' | 'osym_twin' | 'unsolved' | 'wrong' | 'correct' | 'bookmarked'
   >(resolvedDefaultBasket);
   const [searchQuery, setSearchQuery] = useState('');
   const [showFilters, setShowFilters] = useState(false);
-  const [showSubjectPicker, setShowSubjectPicker] = useState(false);
+  const [showTopicPicker, setShowTopicPicker] = useState(false);
   const [smartFocusMode, setSmartFocusMode] = useState(false);
   const [currentIndex, setCurrentIndex] = useState(0);
-  const [pinnedSpotId, setPinnedSpotId] = useState<string | null>(null);
+  // Session-stable list: answered spots stay in place so counter advances 1/60 -> 2/60 -> 3/60 and "Önceki" works!
+  const [sessionKeptIds, setSessionKeptIds] = useState<string[]>([]);
 
   useEffect(() => {
-    if (initialBasket === 'wrong' || initialBasket === 'correct' || initialBasket === 'bookmarked' || initialBasket === 'osym_twin') {
+    setBranchFilter(initialBranch);
+    setTopicFilter(initialTopic);
+    if (
+      initialBasket === 'wrong' ||
+      initialBasket === 'correct' ||
+      initialBasket === 'bookmarked' ||
+      initialBasket === 'osym_twin'
+    ) {
       setBasketFilter(initialBasket);
     } else if (initialBasket === 'unsolved') {
-      setBasketFilter(TUS_SPOT_CARDS.some((s) => !spotAnswers[s.id]) ? 'unsolved' : 'all');
+      const targetPool = TUS_SPOT_CARDS.filter((s) => {
+        if (initialBranch !== 'ALL' && s.branchId !== initialBranch) return false;
+        if (initialTopic !== 'ALL' && getSpotTopic(s) !== initialTopic) return false;
+        return true;
+      });
+      setBasketFilter(targetPool.some((s) => !spotAnswers[s.id]) ? 'unsolved' : 'all');
     }
-    setBranchFilter(initialBranch);
-    setPinnedSpotId(null);
-    setShowSubjectPicker(false);
-  }, [initialBasket, initialBranch]);
+    setSessionKeptIds([]);
+    setCurrentIndex(0);
+    setShowTopicPicker(false);
+  }, [initialBasket, initialBranch, initialTopic]);
 
-  const branchSpotCounts = useMemo(() => {
-    const counts: Record<string, number> = { ALL: TUS_SPOT_CARDS.length };
-    TUS_BRANCHES.forEach((b) => {
-      counts[b.id] = 0;
-    });
-    TUS_SPOT_CARDS.forEach((s) => {
-      counts[s.branchId] = (counts[s.branchId] || 0) + 1;
-    });
-    return counts;
-  }, []);
+  const activeBranchTopics = useMemo(() => {
+    if (branchFilter === 'ALL') return [];
+    const list = STATIC_BRANCH_TOPICS[branchFilter] || [];
+    return list
+      .map((t) => ({ topic: t.topic, count: t.spot }))
+      .filter((t) => t.count > 0);
+  }, [branchFilter]);
+
+  const activeScoreStats = useMemo(() => {
+    let correct = 0;
+    let wrong = 0;
+    for (const s of scopedPool) {
+      const rec = spotAnswers[s.id];
+      if (!rec) continue;
+      if (rec.isCorrect) correct += 1;
+      else wrong += 1;
+    }
+    return { correct, wrong, solved: correct + wrong };
+  }, [scopedPool, spotAnswers]);
 
   const branchWeaknessScore = useMemo(() => {
     const stats: Record<string, { solved: number; wrong: number }> = {};
@@ -128,40 +160,35 @@ const DogruYanlisScreenInner: React.FC<DogruYanlisScreenProps> = ({
     return scores;
   }, [spotAnswers]);
 
-  const visibleBranches = useMemo(() => {
-    if (sessionFilter === 'ALL') return TUS_BRANCHES;
-    return TUS_BRANCHES.filter((b) => b.session === sessionFilter);
-  }, [sessionFilter]);
+  const scopedIdSet = useMemo(
+    () => new Set(scopedPool.map((s) => s.id)),
+    [scopedPool]
+  );
 
-  // Allow browsing all 11 subjects cleanly; 30-item free trial limit is enforced on answer
-  const effectivePool = TUS_SPOT_CARDS;
+  const sessionKeptSet = useMemo(
+    () => new Set(sessionKeptIds),
+    [sessionKeptIds]
+  );
 
   const filteredSpots = useMemo(() => {
     const qLower = searchQuery.trim().toLowerCase();
-    const matched = effectivePool.filter((s) => {
-      if (sessionFilter !== 'ALL' && s.session !== sessionFilter) return false;
-      if (branchFilter !== 'ALL' && s.branchId !== branchFilter) return false;
+    const matched = scopedPool.filter((s) => {
       if (difficultyFilter !== 'ALL' && s.difficultyLevel !== difficultyFilter) return false;
 
-      if (s.id === pinnedSpotId) {
-        if (qLower) {
-          return matchesSpotSearch(s, qLower);
+      if (!sessionKeptSet.has(s.id)) {
+        if (basketFilter === 'osym_twin' && !s.isOsymTwin) {
+          return false;
         }
-        return true;
-      }
-
-      if (basketFilter === 'osym_twin' && !s.isOsymTwin) {
-        return false;
-      }
-      const rec = spotAnswers[s.id];
-      if (basketFilter === 'unsolved' && rec) return false;
-      if (basketFilter === 'wrong' && (!rec || rec.isCorrect)) return false;
-      if (basketFilter === 'correct' && (!rec || !rec.isCorrect)) return false;
-      if (
-        basketFilter === 'bookmarked' &&
-        !bookmarkedSpotIds.includes(s.id)
-      ) {
-        return false;
+        const rec = spotAnswers[s.id];
+        if (basketFilter === 'unsolved' && rec) return false;
+        if (basketFilter === 'wrong' && (!rec || rec.isCorrect)) return false;
+        if (basketFilter === 'correct' && (!rec || !rec.isCorrect)) return false;
+        if (
+          basketFilter === 'bookmarked' &&
+          !bookmarkedSpotIds.includes(s.id)
+        ) {
+          return false;
+        }
       }
 
       if (qLower && !matchesSpotSearch(s, qLower)) {
@@ -173,8 +200,6 @@ const DogruYanlisScreenInner: React.FC<DogruYanlisScreenProps> = ({
     if (!smartFocusMode) return matched;
 
     return [...matched].sort((a, b) => {
-      if (a.id === pinnedSpotId) return -1;
-      if (b.id === pinnedSpotId) return 1;
       const recA = spotAnswers[a.id];
       const recB = spotAnswers[b.id];
       const statusA = !recA ? 2 : !recA.isCorrect ? 3 : 0;
@@ -183,9 +208,7 @@ const DogruYanlisScreenInner: React.FC<DogruYanlisScreenProps> = ({
       return (branchWeaknessScore[b.branchId] || 50) - (branchWeaknessScore[a.branchId] || 50);
     });
   }, [
-    effectivePool,
-    sessionFilter,
-    branchFilter,
+    scopedPool,
     difficultyFilter,
     basketFilter,
     searchQuery,
@@ -193,13 +216,13 @@ const DogruYanlisScreenInner: React.FC<DogruYanlisScreenProps> = ({
     bookmarkedSpotIds,
     smartFocusMode,
     branchWeaknessScore,
-    pinnedSpotId,
+    sessionKeptSet,
   ]);
 
   useEffect(() => {
     setCurrentIndex(0);
-    setPinnedSpotId(null);
-  }, [sessionFilter, branchFilter, difficultyFilter, basketFilter, searchQuery, isPro, smartFocusMode]);
+    setSessionKeptIds([]);
+  }, [branchFilter, topicFilter, difficultyFilter, basketFilter, searchQuery, isPro, smartFocusMode]);
 
   const safeIndex =
     filteredSpots.length > 0
@@ -216,9 +239,8 @@ const DogruYanlisScreenInner: React.FC<DogruYanlisScreenProps> = ({
     let wrong = 0;
     let correct = 0;
     let osymTwin = 0;
-    const basePool = TUS_SPOT_CARDS;
 
-    basePool.forEach((s) => {
+    scopedPool.forEach((s) => {
       if (s.isOsymTwin) osymTwin++;
       const rec = spotAnswers[s.id];
       if (!rec) unsolved++;
@@ -226,18 +248,26 @@ const DogruYanlisScreenInner: React.FC<DogruYanlisScreenProps> = ({
       else wrong++;
     });
     return {
-      all: basePool.length,
+      all: scopedPool.length,
       osymTwin,
       unsolved,
       wrong,
       correct,
-      bookmarked: bookmarkedSpotIds.length,
+      bookmarked: bookmarkedSpotIds.filter((id) => scopedIdSet.has(id)).length,
     };
-  }, [isPro, spotAnswers, bookmarkedSpotIds]);
+  }, [scopedPool, scopedIdSet, spotAnswers, bookmarkedSpotIds]);
 
   const handleAnswerSpot = useCallback(
     async (selectedTrue: boolean) => {
       if (!currentSpot) return;
+
+      // Lock answered spots so accidental clicks never overwrite real stats (except 1 retry in 'wrong' basket)
+      const isRetryAllowed =
+        basketFilter === 'wrong' &&
+        currentAnswer &&
+        !currentAnswer.isCorrect &&
+        !sessionKeptSet.has(currentSpot.id);
+      if (currentAnswer && !isRetryAllowed) return;
 
       if (!isPro && todayFreeUsed >= DAILY_FREE_SPOT_LIMIT && !currentAnswer) {
         await triggerHaptic('warning');
@@ -249,7 +279,9 @@ const DogruYanlisScreenInner: React.FC<DogruYanlisScreenProps> = ({
 
       const isCorrect = selectedTrue === currentSpot.isTrue;
       await triggerHaptic(isCorrect ? 'success' : 'error');
-      setPinnedSpotId(currentSpot.id);
+      setSessionKeptIds((prev) =>
+        prev.includes(currentSpot.id) ? prev : [...prev, currentSpot.id]
+      );
       onRecordSpotAnswer(
         currentSpot.id,
         selectedTrue,
@@ -257,13 +289,12 @@ const DogruYanlisScreenInner: React.FC<DogruYanlisScreenProps> = ({
         currentSpot.branchId
       );
     },
-    [currentSpot, isPro, todayFreeUsed, currentAnswer, onOpenPaywall, onRecordSpotAnswer]
+    [currentSpot, isPro, todayFreeUsed, currentAnswer, basketFilter, sessionKeptSet, onOpenPaywall, onRecordSpotAnswer]
   );
 
   const handleShuffleJump = () => {
     if (filteredSpots.length <= 1) return;
     triggerHaptic('light');
-    setPinnedSpotId(null);
     let nextIdx = Math.floor(Math.random() * filteredSpots.length);
     if (nextIdx === safeIndex) {
       nextIdx = (safeIndex + 1) % filteredSpots.length;
@@ -408,7 +439,7 @@ const DogruYanlisScreenInner: React.FC<DogruYanlisScreenProps> = ({
   return (
     <div className="space-y-3">
       {/* Ultra-Clean Single-Row Top Bar */}
-      <div className={`rounded-2xl border px-2.5 py-2 flex items-center gap-2 ${cardBg}`}>
+      <div className={`rounded-2xl border px-2 py-1.5 sm:px-2.5 sm:py-2 flex items-center gap-1.5 sm:gap-2 ${cardBg}`}>
         {onBackToSubjects && (
           <button
             type="button"
@@ -416,52 +447,74 @@ const DogruYanlisScreenInner: React.FC<DogruYanlisScreenProps> = ({
               triggerHaptic('light');
               onBackToSubjects();
             }}
-            aria-label="Derslere Dön"
-            className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 transition ${
+            aria-label="Konulara Dön"
+            className={`w-9 h-9 sm:w-10 sm:h-10 rounded-xl flex items-center justify-center shrink-0 transition ${
               isLight
                 ? 'bg-slate-100 hover:bg-slate-200/70 text-slate-700'
                 : 'bg-white/8 hover:bg-white/12 text-slate-200'
             }`}
           >
-            <ChevronLeft className="w-5 h-5" />
+            <ChevronLeft className="w-4.5 h-4.5 sm:w-5 sm:h-5" />
           </button>
         )}
 
-        <button
-          type="button"
-          onClick={() => {
-            triggerHaptic('selection');
-            setShowSubjectPicker((v) => !v);
-            setShowFilters(false);
-          }}
-          className={`h-10 inline-flex items-center gap-1.5 px-3 rounded-xl text-[13px] font-extrabold transition shrink-0 max-w-[144px] ${
-            showSubjectPicker
-              ? 'bg-blue-600 text-white'
-              : isLight
-              ? 'bg-slate-100 hover:bg-slate-200/70 text-slate-900'
-              : 'bg-white/8 hover:bg-white/12 text-slate-100'
-          }`}
-        >
-          <span className="truncate">
-            {activeBranchMeta ? activeBranchMeta.shortName : 'Tüm Dersler'}
-          </span>
-          <ChevronDown
-            className={`w-4 h-4 shrink-0 transition-transform ${
-              showSubjectPicker ? 'rotate-180' : ''
-            }`}
-          />
-        </button>
-
-        <div className="flex-1 min-w-0 flex flex-col justify-center gap-1 px-1">
-          <span
-            className={`text-[11px] font-extrabold tabular-nums text-right truncate ${
-              isLight ? 'text-slate-500' : 'text-slate-400'
+        {activeBranchTopics.length > 0 ? (
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic('selection');
+              setShowTopicPicker((v) => !v);
+              setShowFilters(false);
+            }}
+            className={`h-9 sm:h-10 inline-flex items-center gap-1 px-2 sm:px-3 rounded-xl text-[11.5px] sm:text-[13px] font-extrabold transition shrink-0 max-w-[110px] sm:max-w-[195px] ${
+              showTopicPicker
+                ? 'bg-blue-600 text-white'
+                : isLight
+                ? 'bg-slate-100 hover:bg-slate-200/70 text-slate-900'
+                : 'bg-white/8 hover:bg-white/12 text-slate-100'
             }`}
           >
-            {filteredSpots.length > 0
-              ? `${(safeIndex + 1).toLocaleString('tr-TR')} / ${filteredSpots.length.toLocaleString('tr-TR')}`
-              : '0 / 0'}
-          </span>
+            <span className="truncate">
+              {topicFilter !== 'ALL'
+                ? topicFilter
+                : activeBranchMeta
+                ? `${activeBranchMeta.shortName} • Tümü`
+                : 'Tüm Konular'}
+            </span>
+            <ChevronDown
+              className={`w-3.5 h-3.5 shrink-0 transition-transform ${
+                showTopicPicker ? 'rotate-180' : ''
+              }`}
+            />
+          </button>
+        ) : (
+          <div
+            className={`h-9 sm:h-10 inline-flex items-center px-2.5 sm:px-3 rounded-xl text-[12px] sm:text-[13px] font-extrabold shrink-0 ${
+              isLight
+                ? 'bg-slate-100 text-slate-800'
+                : 'bg-white/8 text-slate-100'
+            }`}
+          >
+            <span className="truncate">
+              {activeBranchMeta ? activeBranchMeta.shortName : 'Tüm Dersler'}
+            </span>
+          </div>
+        )}
+
+        <div className="flex-1 min-w-0 flex flex-col justify-center gap-1 pl-1 pr-0.5 overflow-hidden">
+          <div className="flex items-center justify-end gap-1 text-[10px] sm:text-[11px] font-extrabold tabular-nums whitespace-nowrap">
+            {activeScoreStats.solved > 0 && (
+              <span className="inline-flex items-center gap-0.5 shrink-0">
+                <span className="text-emerald-500">✓{activeScoreStats.correct}</span>
+                <span className="text-rose-500">✗{activeScoreStats.wrong}</span>
+              </span>
+            )}
+            <span className={`truncate ${isLight ? 'text-slate-600' : 'text-slate-300'}`}>
+              {filteredSpots.length > 0
+                ? `${(safeIndex + 1).toLocaleString('tr-TR')}/${filteredSpots.length.toLocaleString('tr-TR')}`
+                : '0/0'}
+            </span>
+          </div>
           <div
             className={`h-1.5 w-full rounded-full overflow-hidden ${
               isLight ? 'bg-slate-100' : 'bg-white/10'
@@ -474,17 +527,19 @@ const DogruYanlisScreenInner: React.FC<DogruYanlisScreenProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
           {currentSpot && (
             <button
               type="button"
               onClick={() => {
                 triggerHaptic('light');
-                setPinnedSpotId(currentSpot.id);
+                setSessionKeptIds((prev) =>
+                  prev.includes(currentSpot.id) ? prev : [...prev, currentSpot.id]
+                );
                 onToggleBookmarkSpot(currentSpot.id);
               }}
               aria-label="Kaydet"
-              className={`w-10 h-10 rounded-xl flex items-center justify-center transition ${
+              className={`w-9 h-9 sm:w-10 sm:h-10 rounded-xl flex items-center justify-center transition ${
                 isBookmarked
                   ? isLight
                     ? 'bg-amber-100 text-amber-700'
@@ -494,7 +549,7 @@ const DogruYanlisScreenInner: React.FC<DogruYanlisScreenProps> = ({
                   : 'bg-white/8 hover:bg-white/12 text-slate-300'
               }`}
             >
-              <Bookmark className={`w-4.5 h-4.5 ${isBookmarked ? 'fill-current' : ''}`} />
+              <Bookmark className={`w-4 h-4 sm:w-4.5 sm:h-4.5 ${isBookmarked ? 'fill-current' : ''}`} />
             </button>
           )}
 
@@ -503,10 +558,10 @@ const DogruYanlisScreenInner: React.FC<DogruYanlisScreenProps> = ({
             onClick={() => {
               triggerHaptic('light');
               setShowFilters((v) => !v);
-              setShowSubjectPicker(false);
+              setShowTopicPicker(false);
             }}
             aria-label="Filtre ve Arama"
-            className={`relative w-10 h-10 rounded-xl flex items-center justify-center transition ${
+            className={`relative w-9 h-9 sm:w-10 sm:h-10 rounded-xl flex items-center justify-center transition ${
               showFilters || activeFilterBadgeCount > 0
                 ? 'bg-blue-600 text-white'
                 : isLight
@@ -514,7 +569,7 @@ const DogruYanlisScreenInner: React.FC<DogruYanlisScreenProps> = ({
                 : 'bg-white/8 hover:bg-white/12 text-slate-300'
             }`}
           >
-            <SlidersHorizontal className="w-4.5 h-4.5" />
+            <SlidersHorizontal className="w-4 h-4 sm:w-4.5 sm:h-4.5" />
             {activeFilterBadgeCount > 0 && !showFilters && (
               <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-amber-400" />
             )}
@@ -522,108 +577,56 @@ const DogruYanlisScreenInner: React.FC<DogruYanlisScreenProps> = ({
         </div>
       </div>
 
-      {/* Collapsible Visual 11-Subject Picker */}
-      {showSubjectPicker && (
-        <div className={`rounded-2xl border p-3 space-y-2.5 ${cardBg}`}>
-          <div className="flex items-center justify-between gap-2">
-            <div
-              className={`inline-flex rounded-xl p-0.5 ${
-                isLight ? 'bg-slate-100' : 'bg-white/6'
-              }`}
-            >
-              {[
-                { id: 'ALL' as const, label: 'Tümü' },
-                { id: 'TTBT' as const, label: 'Temel' },
-                { id: 'KTBT' as const, label: 'Klinik' },
-              ].map((sess) => {
-                const active = sessionFilter === sess.id;
-                return (
-                  <button
-                    key={sess.id}
-                    type="button"
-                    onClick={() => {
-                      triggerHaptic('selection');
-                      setSessionFilter(sess.id);
-                    }}
-                    className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold transition ${
-                      active
-                        ? isLight
-                          ? 'bg-white text-slate-900 shadow-2xs'
-                          : 'bg-[#1D263B] text-white'
-                        : isLight
-                        ? 'text-slate-500'
-                        : 'text-slate-400'
-                    }`}
-                  >
-                    {sess.label}
-                  </button>
-                );
-              })}
-            </div>
+      {/* Collapsible 1-Tap Topic Switcher Drawer for Active Subject */}
+      {showTopicPicker && activeBranchTopics.length > 0 && (
+        <div className={`rounded-2xl border p-2.5 space-y-1.5 max-h-[280px] overflow-y-auto ${cardBg}`}>
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic('selection');
+              setTopicFilter('ALL');
+              setShowTopicPicker(false);
+            }}
+            className={`w-full rounded-xl border px-3 py-2 flex items-center justify-between gap-2 text-left text-xs font-extrabold transition ${
+              topicFilter === 'ALL'
+                ? 'bg-blue-600 border-blue-600 text-white'
+                : isLight
+                ? 'bg-slate-50 border-slate-200/80 text-slate-800 hover:border-blue-300'
+                : 'bg-white/[0.03] border-white/8 text-slate-200 hover:border-blue-400/40'
+            }`}
+          >
+            <span>Tüm {activeBranchMeta?.shortName} Konuları (Karışık)</span>
+            <span className="text-[11px] tabular-nums opacity-80">
+              {activeBranchTopics.reduce((acc, t) => acc + t.count, 0).toLocaleString('tr-TR')}
+            </span>
+          </button>
 
-            <button
-              type="button"
-              onClick={() => {
-                triggerHaptic('light');
-                setBranchFilter('ALL');
-                setSessionFilter('ALL');
-                onBranchChange?.('ALL');
-                setShowSubjectPicker(false);
-              }}
-              className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold transition ${
-                branchFilter === 'ALL'
-                  ? 'bg-blue-600 text-white'
-                  : isLight
-                  ? 'bg-slate-100 text-slate-600'
-                  : 'bg-white/8 text-slate-300'
-              }`}
-            >
-              Tüm Dersler ({TUS_SPOT_CARDS.length.toLocaleString('tr-TR')})
-            </button>
-          </div>
-
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
-            {visibleBranches.map((b) => {
-              const vis = BRANCH_VISUALS[b.id];
-              const Icon = vis.icon;
-              const active = branchFilter === b.id;
-              return (
-                <button
-                  key={b.id}
-                  type="button"
-                  onClick={() => {
-                    triggerHaptic('selection');
-                    setBranchFilter(b.id);
-                    onBranchChange?.(b.id);
-                    setShowSubjectPicker(false);
-                  }}
-                  className={`rounded-xl border px-2.5 py-2 flex items-center gap-2 text-left transition ${
-                    active
-                      ? 'bg-blue-600 border-blue-600 text-white'
-                      : isLight
-                      ? 'bg-slate-50/70 border-slate-200/80 hover:border-blue-300 text-slate-800'
-                      : 'bg-white/[0.03] border-white/8 hover:border-blue-400/40 text-slate-200'
-                  }`}
-                >
-                  <Icon
-                    className={`w-4 h-4 shrink-0 ${
-                      active ? 'text-white' : isLight ? vis.lightText : vis.darkText
-                    }`}
-                  />
-                  <span className="text-xs font-extrabold truncate flex-1">
-                    {b.shortName}
-                  </span>
-                  <span
-                    className={`text-[10px] font-bold tabular-nums shrink-0 ${
-                      active ? 'text-blue-100' : 'text-slate-400'
-                    }`}
-                  >
-                    {(branchSpotCounts[b.id] || 0).toLocaleString('tr-TR')}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
+          {activeBranchTopics.map((item) => {
+            const active = topicFilter === item.topic;
+            return (
+              <button
+                key={item.topic}
+                type="button"
+                onClick={() => {
+                  triggerHaptic('selection');
+                  setTopicFilter(item.topic);
+                  setShowTopicPicker(false);
+                }}
+                className={`w-full rounded-xl border px-3 py-2 flex items-center justify-between gap-2 text-left text-xs font-bold transition ${
+                  active
+                    ? 'bg-blue-600 border-blue-600 text-white'
+                    : isLight
+                    ? 'bg-slate-50/70 border-slate-200/80 text-slate-800 hover:border-blue-300'
+                    : 'bg-white/[0.03] border-white/8 text-slate-200 hover:border-blue-400/40'
+                }`}
+              >
+                <span className="truncate">{item.topic}</span>
+                <span className="text-[11px] tabular-nums shrink-0 opacity-80">
+                  {item.count}
+                </span>
+              </button>
+            );
+          })}
         </div>
       )}
 
@@ -780,13 +783,11 @@ const DogruYanlisScreenInner: React.FC<DogruYanlisScreenProps> = ({
             <button
               type="button"
               onClick={() => {
-                setSessionFilter('ALL');
-                setBranchFilter('ALL');
+                setTopicFilter('ALL');
                 setDifficultyFilter('ALL');
                 setBasketFilter('all');
                 setSearchQuery('');
                 setSmartFocusMode(false);
-                onBranchChange?.('ALL');
               }}
               className="px-3 py-1.5 rounded-xl bg-emerald-600 text-white text-xs font-bold"
             >
@@ -884,14 +885,13 @@ const DogruYanlisScreenInner: React.FC<DogruYanlisScreenProps> = ({
             </button>
           </div>
 
-          {/* Responsive Prev / Next Controls with Smooth Top Scroll */}
+          {/* Responsive Prev / Next Controls (Cleanly Advances 1/N -> 2/N -> 3/N!) */}
           <div className="grid grid-cols-2 gap-2.5 pt-0.5">
             <button
               type="button"
               disabled={safeIndex === 0}
               onClick={() => {
                 triggerHaptic('light');
-                setPinnedSpotId(null);
                 setCurrentIndex(Math.max(0, safeIndex - 1));
                 document.getElementById('app-scroll-container')?.scrollTo({ top: 0, behavior: 'smooth' });
               }}
@@ -909,21 +909,6 @@ const DogruYanlisScreenInner: React.FC<DogruYanlisScreenProps> = ({
               type="button"
               onClick={() => {
                 triggerHaptic('light');
-                const scrollTop = () =>
-                  document.getElementById('app-scroll-container')?.scrollTo({ top: 0, behavior: 'smooth' });
-                const wasPinnedAndAnswered =
-                  pinnedSpotId === currentSpot.id &&
-                  (basketFilter === 'unsolved' ||
-                    (basketFilter === 'wrong' && currentAnswer?.isCorrect) ||
-                    (basketFilter === 'bookmarked' && !isBookmarked));
-                setPinnedSpotId(null);
-
-                if (wasPinnedAndAnswered) {
-                  setCurrentIndex(safeIndex);
-                  scrollTop();
-                  return;
-                }
-
                 if (!isPro && todayFreeUsed >= DAILY_FREE_SPOT_LIMIT) {
                   triggerHaptic('warning');
                   onOpenPaywall(
@@ -932,17 +917,9 @@ const DogruYanlisScreenInner: React.FC<DogruYanlisScreenProps> = ({
                   return;
                 }
                 setCurrentIndex(Math.min(filteredSpots.length - 1, safeIndex + 1));
-                scrollTop();
+                document.getElementById('app-scroll-container')?.scrollTo({ top: 0, behavior: 'smooth' });
               }}
-              disabled={
-                isPro &&
-                safeIndex >= filteredSpots.length - 1 &&
-                !(
-                  pinnedSpotId === currentSpot.id &&
-                  (basketFilter === 'unsolved' ||
-                    (basketFilter === 'wrong' && currentAnswer?.isCorrect))
-                )
-              }
+              disabled={safeIndex >= filteredSpots.length - 1}
               className="h-10 sm:h-12 rounded-xl sm:rounded-2xl bg-blue-600 hover:bg-blue-500 text-white text-[13px] sm:text-sm font-extrabold inline-flex items-center justify-center gap-1.5 shadow-sm shadow-blue-600/20 transition active:scale-[0.98] disabled:opacity-40"
             >
               <span>Sonraki</span>

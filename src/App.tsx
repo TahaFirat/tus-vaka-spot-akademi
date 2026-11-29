@@ -47,7 +47,7 @@ import {
   TusStudyState,
   TwinYearFilter,
 } from './services/studyStorage';
-import { AnaSayfaScreen } from './components/AnaSayfaScreen';
+import { AnaSayfaScreen, StudyModeFilter } from './components/AnaSayfaScreen';
 import { VakaTestScreen } from './components/VakaTestScreen';
 import { DogruYanlisScreen } from './components/DogruYanlisScreen';
 import { DenemeRehberScreen } from './components/DenemeRehberScreen';
@@ -58,6 +58,7 @@ import { PaywallModal } from './components/PaywallModal';
 import { OnboardingModal } from './components/OnboardingModal';
 import { TusGuideModal } from './components/TusGuideModal';
 import { LiquidGlassTabBar } from './components/LiquidGlassTabBar';
+import { hasRedeemedGiftCoupon } from './services/couponService';
 
 type MainTabId =
   | 'home'
@@ -85,7 +86,10 @@ export const App: React.FC = () => {
   const [focusedPearlId, setFocusedPearlId] = useState<string | null>(null);
   const [openedFromWidget, setOpenedFromWidget] = useState<boolean>(false);
 
-  const [isPro, setIsPro] = useState<boolean>(false);
+  const [isPro, setIsPro] = useState<boolean>(() => hasRedeemedGiftCoupon());
+  const [selectedBranchForTopics, setSelectedBranchForTopics] =
+    useState<TusBranchId | null>(null);
+  const [homeStudyMode, setHomeStudyMode] = useState<StudyModeFilter>('vaka');
   const [proPriceLabel, setProPriceLabel] = useState<string>(PRO_PRICE_LABEL);
   const [proMonthlyPriceLabel, setProMonthlyPriceLabel] = useState<string>(
     PRO_MONTHLY_PRICE_LABEL
@@ -122,13 +126,16 @@ export const App: React.FC = () => {
   const [vakaBranchJump, setVakaBranchJump] = useState<'ALL' | TusBranchId>(
     () => studyState.vakaBranchPref
   );
+  const [vakaTopicJump, setVakaTopicJump] = useState<string>('ALL');
   const [twinBranchJump, setTwinBranchJump] = useState<'ALL' | TusBranchId>(
     () => studyState.twinBranchPref
   );
+  const [twinTopicJump, setTwinTopicJump] = useState<string>('ALL');
   const [spotBasketJump, setSpotBasketJump] = useState<QueueBasket>('unsolved');
   const [spotBranchJump, setSpotBranchJump] = useState<'ALL' | TusBranchId>(
     () => studyState.spotBranchPref
   );
+  const [spotTopicJump, setSpotTopicJump] = useState<string>('ALL');
 
   // Termal optimizasyon: Debounced (350ms) state yazımı + arka plan/kapanış flush
   const latestStateRef = useRef<TusStudyState>(studyState);
@@ -337,7 +344,7 @@ export const App: React.FC = () => {
       setStudyState((prev) => {
         const alreadyExisted = Boolean(prev.vakaAnswers[questionId]);
         const now = Date.now();
-        return {
+        const nextState: TusStudyState = {
           ...prev,
           vakaAnswers: {
             ...prev.vakaAnswers,
@@ -360,6 +367,8 @@ export const App: React.FC = () => {
               ? prev.todayFreeVakaUsed + 1
               : prev.todayFreeVakaUsed,
         };
+        saveStudyState(nextState);
+        return nextState;
       });
     },
     [isPro]
@@ -375,7 +384,7 @@ export const App: React.FC = () => {
       setStudyState((prev) => {
         const alreadyExisted = Boolean(prev.spotAnswers[spotId]);
         const now = Date.now();
-        return {
+        const nextState: TusStudyState = {
           ...prev,
           spotAnswers: {
             ...prev.spotAnswers,
@@ -398,6 +407,8 @@ export const App: React.FC = () => {
               ? prev.todayFreeSpotUsed + 1
               : prev.todayFreeSpotUsed,
         };
+        saveStudyState(nextState);
+        return nextState;
       });
     },
     [isPro]
@@ -473,10 +484,12 @@ export const App: React.FC = () => {
     if (mode === 'vaka') {
       setVakaBasketJump('wrong');
       setVakaBranchJump('ALL');
+      setVakaTopicJump('ALL');
       setActiveTab('vaka');
     } else {
       setSpotBasketJump('wrong');
       setSpotBranchJump('ALL');
+      setSpotTopicJump('ALL');
       setActiveTab('spot');
     }
   }, []);
@@ -515,10 +528,11 @@ export const App: React.FC = () => {
         return next;
       });
       if (chosenBranchId) {
-        setVakaBasketJump('unsolved');
-        setVakaBranchJump(chosenBranchId);
-        setActiveTab('vaka');
+        setHomeStudyMode('vaka');
+        setSelectedBranchForTopics(chosenBranchId);
+        setActiveTab('home');
       } else {
+        setSelectedBranchForTopics(null);
         setActiveTab(chosenMode === 'odak' ? 'odak' : 'home');
       }
     },
@@ -531,6 +545,7 @@ export const App: React.FC = () => {
       options?: {
         basket?: QueueBasket;
         branchId?: 'ALL' | TusBranchId;
+        topic?: string;
         pearlId?: string;
       }
     ) => {
@@ -543,13 +558,15 @@ export const App: React.FC = () => {
         }
         setOpenedFromWidget(false);
         setActiveTab('beklenen');
-        window.scrollTo({ top: 0, behavior: 'smooth' });
+        document.getElementById('app-scroll-container')?.scrollTo({ top: 0, behavior: 'smooth' });
         return;
       }
 
       const nextBasket = options?.basket ?? 'unsolved';
+      const nextTopic = options?.topic ?? 'ALL';
       if (tab === 'vaka') {
         setVakaBasketJump(nextBasket);
+        setVakaTopicJump(nextTopic);
         if (options?.branchId) {
           setVakaBranchJump(options.branchId);
           setStudyState((p) => ({ ...p, vakaBranchPref: options.branchId! }));
@@ -558,6 +575,7 @@ export const App: React.FC = () => {
         }
       } else if (tab === 'cikmis') {
         setTwinBasketJump(nextBasket);
+        setTwinTopicJump(nextTopic);
         if (options?.branchId) {
           setTwinBranchJump(options.branchId);
           setStudyState((p) => ({ ...p, twinBranchPref: options.branchId! }));
@@ -566,6 +584,7 @@ export const App: React.FC = () => {
         }
       } else if (tab === 'spot') {
         setSpotBasketJump(nextBasket);
+        setSpotTopicJump(nextTopic);
         if (options?.branchId) {
           setSpotBranchJump(options.branchId);
           setStudyState((p) => ({ ...p, spotBranchPref: options.branchId! }));
@@ -574,6 +593,7 @@ export const App: React.FC = () => {
         }
       }
       setActiveTab(tab);
+      document.getElementById('app-scroll-container')?.scrollTo({ top: 0, behavior: 'smooth' });
     },
     []
   );
@@ -634,27 +654,13 @@ export const App: React.FC = () => {
         }`}
       >
         <div className="max-w-4xl mx-auto h-12 sm:h-14 px-3 sm:px-5 flex items-center justify-between gap-2">
-          {/* Sol: İkon + Akademi / Odak Geçişi */}
+          {/* Sol: Marka İkonu + Akademi / Odak Geçişi */}
           <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => {
-                triggerHaptic('light');
-                if (isOdakMode) {
-                  setOdakSubTab('kronometre');
-                } else {
-                  setActiveTab('home');
-                }
-              }}
-              aria-label="Ana Görünüm"
-              className="shrink-0"
-            >
-              <img
-                src="/icon-192.png"
-                alt="TUS Akademi"
-                className="w-8 h-8 rounded-xl shadow-2xs object-cover"
-              />
-            </button>
+            <img
+              src="/icon-192.png"
+              alt="TUS Akademi"
+              className="w-8 h-8 rounded-xl shadow-2xs object-cover shrink-0"
+            />
 
             <div
               className={`inline-flex rounded-xl p-0.5 ${
@@ -733,6 +739,9 @@ export const App: React.FC = () => {
                         triggerHaptic('light');
                         if (tab.id === 'beklenen') {
                           handleNavigateTab('beklenen');
+                        } else if (tab.id === 'home') {
+                          setSelectedBranchForTopics(null);
+                          setActiveTab('home');
                         } else {
                           setActiveTab(tab.id);
                         }
@@ -857,6 +866,10 @@ export const App: React.FC = () => {
                   isLight={isLightMode}
                   totalSolvedCount={summaryStats.totalSolved}
                   priceLabel={proPriceLabel}
+                  selectedBranchForTopics={selectedBranchForTopics}
+                  studyMode={homeStudyMode}
+                  onChangeStudyMode={setHomeStudyMode}
+                  onSelectBranchForTopics={setSelectedBranchForTopics}
                   onNavigateTab={handleNavigateTab}
                   onOpenPaywall={handleOpenPaywall}
                 />
@@ -875,9 +888,12 @@ export const App: React.FC = () => {
                   onToggleSavePearl={handleToggleSavePearl}
                   onConsumeFreePearl={handleConsumeFreePearl}
                   onOpenPaywall={handleOpenPaywall}
-                  onJumpToBranchVaka={(branchId) =>
-                    handleNavigateTab('vaka', { basket: 'unsolved', branchId })
-                  }
+                  onJumpToBranchVaka={(branchId) => {
+                    setHomeStudyMode('vaka');
+                    setSelectedBranchForTopics(branchId);
+                    setActiveTab('home');
+                    scrollAppToTop();
+                  }}
                 />
               )}
 
@@ -893,9 +909,17 @@ export const App: React.FC = () => {
                   onRecordVakaAnswer={handleRecordVakaAnswer}
                   onToggleBookmarkVaka={handleToggleBookmarkVaka}
                   onOpenPaywall={handleOpenPaywall}
-                  onBackToSubjects={() => setActiveTab('home')}
+                  onBackToSubjects={() => {
+                    setHomeStudyMode('vaka');
+                    setSelectedBranchForTopics(
+                      vakaBranchJump !== 'ALL' ? vakaBranchJump : null
+                    );
+                    setActiveTab('home');
+                    scrollAppToTop();
+                  }}
                   initialBasket={vakaBasketJump}
                   initialBranch={vakaBranchJump}
+                  initialTopic={vakaTopicJump}
                   onPrefChange={(p) => {
                     if (p.branchId) {
                       setVakaBranchJump(p.branchId);
@@ -920,9 +944,17 @@ export const App: React.FC = () => {
                   onRecordVakaAnswer={handleRecordVakaAnswer}
                   onToggleBookmarkVaka={handleToggleBookmarkVaka}
                   onOpenPaywall={handleOpenPaywall}
-                  onBackToSubjects={() => setActiveTab('home')}
+                  onBackToSubjects={() => {
+                    setHomeStudyMode('cikmis');
+                    setSelectedBranchForTopics(
+                      twinBranchJump !== 'ALL' ? twinBranchJump : null
+                    );
+                    setActiveTab('home');
+                    scrollAppToTop();
+                  }}
                   initialBasket={twinBasketJump}
                   initialBranch={twinBranchJump}
+                  initialTopic={twinTopicJump}
                   initialYear={studyState.twinYearPref}
                   onPrefChange={(p) => {
                     if (p.branchId) setTwinBranchJump(p.branchId);
@@ -945,9 +977,17 @@ export const App: React.FC = () => {
                   onRecordSpotAnswer={handleRecordSpotAnswer}
                   onToggleBookmarkSpot={handleToggleBookmarkSpot}
                   onOpenPaywall={handleOpenPaywall}
-                  onBackToSubjects={() => setActiveTab('home')}
+                  onBackToSubjects={() => {
+                    setHomeStudyMode('spot');
+                    setSelectedBranchForTopics(
+                      spotBranchJump !== 'ALL' ? spotBranchJump : null
+                    );
+                    setActiveTab('home');
+                    scrollAppToTop();
+                  }}
                   initialBasket={spotBasketJump}
                   initialBranch={spotBranchJump}
+                  initialTopic={spotTopicJump}
                   onBranchChange={(b) => {
                     setSpotBranchJump(b);
                     setStudyState((prev) => ({ ...prev, spotBranchPref: b }));
@@ -976,9 +1016,12 @@ export const App: React.FC = () => {
                   onUpdateStudyState={setStudyState}
                   onJumpToMistakes={handleJumpToMistakes}
                   onOpenPaywall={handleOpenPaywall}
+                  onCouponUnlocked={() => {
+                    setIsPro(true);
+                    setProBannerVisible(true);
+                  }}
                   onOpenGuide={handleOpenGuide}
                   onResetProgress={handleResetProgress}
-                  onReplayOnboarding={() => setReplayOnboardingOpen(true)}
                 />
               )}
             </>
@@ -1006,6 +1049,9 @@ export const App: React.FC = () => {
           onSelect={(tabId) => {
             if (tabId === 'beklenen') {
               handleNavigateTab('beklenen');
+            } else if (tabId === 'home') {
+              setSelectedBranchForTopics(null);
+              setActiveTab('home');
             } else {
               setActiveTab(tabId);
             }

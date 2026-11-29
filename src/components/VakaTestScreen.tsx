@@ -21,15 +21,15 @@ import {
 } from 'lucide-react';
 import {
   DifficultyLevel,
+  getVakaTopic,
   matchesVakaSearch,
   OptionLetter,
+  STATIC_BRANCH_TOPICS,
   TUS_BRANCHES,
   TUS_OSYM_TWIN_QUESTIONS,
   TUS_VAKA_QUESTIONS,
   TusBranchId,
-  TusSessionType,
 } from '../data/tusMedicalRepository';
-import { BRANCH_VISUALS } from '../data/branchVisuals';
 import { DAILY_FREE_VAKA_LIMIT, triggerHaptic } from '../services/nativeBridge';
 import { TwinYearFilter, VakaAnswerRecord } from '../services/studyStorage';
 
@@ -49,6 +49,7 @@ interface VakaTestScreenProps {
   onOpenPaywall: (reason?: string) => void;
   initialBasket?: 'all' | 'osym_twin' | 'unsolved' | 'wrong' | 'correct' | 'bookmarked';
   initialBranch?: 'ALL' | TusBranchId;
+  initialTopic?: string;
   initialYear?: TwinYearFilter;
   onPrefChange?: (prefs: { branchId?: 'ALL' | TusBranchId; year?: TwinYearFilter }) => void;
   onBackToSubjects?: () => void;
@@ -66,6 +67,7 @@ const VakaTestScreenInner: React.FC<VakaTestScreenProps> = ({
   onOpenPaywall,
   initialBasket = 'unsolved',
   initialBranch = 'ALL',
+  initialTopic = 'ALL',
   initialYear = 'ALL',
   onPrefChange,
   onBackToSubjects,
@@ -76,24 +78,41 @@ const VakaTestScreenInner: React.FC<VakaTestScreenProps> = ({
     ? TUS_OSYM_TWIN_QUESTIONS
     : TUS_VAKA_QUESTIONS;
 
-  const [sessionFilter, setSessionFilter] = useState<'ALL' | TusSessionType>('ALL');
   const [branchFilter, setBranchFilter] = useState<'ALL' | TusBranchId>(initialBranch);
+  const [topicFilter, setTopicFilter] = useState<string>(initialTopic);
   const [difficultyFilter, setDifficultyFilter] = useState<'ALL' | DifficultyLevel>('ALL');
   const [yearFilter, setYearFilter] = useState<TwinYearFilter>(initialYear);
+
+  const scopedPool = useMemo(() => {
+    return sourcePool.filter((q) => {
+      if (branchFilter !== 'ALL' && q.branchId !== branchFilter) return false;
+      if (topicFilter !== 'ALL' && getVakaTopic(q) !== topicFilter) return false;
+      if (
+        isDedicatedTwinTab &&
+        yearFilter !== 'ALL' &&
+        !(q.osymYearTag || '').includes(yearFilter)
+      ) {
+        return false;
+      }
+      return true;
+    });
+  }, [sourcePool, branchFilter, topicFilter, isDedicatedTwinTab, yearFilter]);
+
   const resolvedDefaultBasket = useMemo(() => {
     if (initialBasket !== 'all' && initialBasket !== 'unsolved') return initialBasket;
-    const hasUnsolved = sourcePool.some((q) => !vakaAnswers[q.id]);
+    const hasUnsolved = scopedPool.some((q) => !vakaAnswers[q.id]);
     return hasUnsolved ? 'unsolved' : 'all';
-  }, [initialBasket, sourcePool]);
+  }, [initialBasket, scopedPool]);
   const [basketFilter, setBasketFilter] = useState<
     'all' | 'osym_twin' | 'unsolved' | 'wrong' | 'correct' | 'bookmarked'
   >(resolvedDefaultBasket);
   const [searchQuery, setSearchQuery] = useState('');
   const [showFilters, setShowFilters] = useState(false);
-  const [showSubjectPicker, setShowSubjectPicker] = useState(false);
+  const [showTopicPicker, setShowTopicPicker] = useState(false);
   const [smartFocusMode, setSmartFocusMode] = useState(false);
   const [currentIndex, setCurrentIndex] = useState(0);
-  const [pinnedQuestionId, setPinnedQuestionId] = useState<string | null>(null);
+  // Keeps every question answered during the active session in place so the counter advances 1/60 -> 2/60 -> 3/60 and "Önceki" always works!
+  const [sessionKeptIds, setSessionKeptIds] = useState<string[]>([]);
   const [showClues, setShowClues] = useState(false);
   const [showDiffDetails, setShowDiffDetails] = useState(false);
   const [eliminatedMap, setEliminatedMap] = useState<
@@ -101,27 +120,52 @@ const VakaTestScreenInner: React.FC<VakaTestScreenProps> = ({
   >({});
 
   useEffect(() => {
-    if (initialBasket === 'wrong' || initialBasket === 'correct' || initialBasket === 'bookmarked' || initialBasket === 'osym_twin') {
+    setBranchFilter(initialBranch);
+    setTopicFilter(initialTopic);
+    if (
+      initialBasket === 'wrong' ||
+      initialBasket === 'correct' ||
+      initialBasket === 'bookmarked' ||
+      initialBasket === 'osym_twin'
+    ) {
       setBasketFilter(initialBasket);
     } else if (initialBasket === 'unsolved') {
-      setBasketFilter(sourcePool.some((q) => !vakaAnswers[q.id]) ? 'unsolved' : 'all');
+      const targetPool = sourcePool.filter((q) => {
+        if (initialBranch !== 'ALL' && q.branchId !== initialBranch) return false;
+        if (initialTopic !== 'ALL' && getVakaTopic(q) !== initialTopic) return false;
+        return true;
+      });
+      setBasketFilter(targetPool.some((q) => !vakaAnswers[q.id]) ? 'unsolved' : 'all');
     }
-    setBranchFilter(initialBranch);
-    setPinnedQuestionId(null);
-    setShowSubjectPicker(false);
-  }, [initialBasket, initialBranch, isDedicatedTwinTab]);
+    setSessionKeptIds([]);
+    setCurrentIndex(0);
+    setShowTopicPicker(false);
+  }, [initialBasket, initialBranch, initialTopic, isDedicatedTwinTab]);
 
-  // Branch question counts (scoped to sourcePool so Çıkmış İkiz tab shows exact twin counts per branch)
-  const branchQuestionCounts = useMemo(() => {
-    const counts: Record<string, number> = { ALL: sourcePool.length };
-    TUS_BRANCHES.forEach((b) => {
-      counts[b.id] = 0;
-    });
-    sourcePool.forEach((q) => {
-      counts[q.branchId] = (counts[q.branchId] || 0) + 1;
-    });
-    return counts;
-  }, [sourcePool]);
+  // Topics available for the active branch (used in the 1-tap Topic Switcher)
+  const activeBranchTopics = useMemo(() => {
+    if (branchFilter === 'ALL') return [];
+    const list = STATIC_BRANCH_TOPICS[branchFilter] || [];
+    return list
+      .map((t) => ({
+        topic: t.topic,
+        count: isDedicatedTwinTab ? t.twin : t.vaka,
+      }))
+      .filter((t) => t.count > 0);
+  }, [branchFilter, isDedicatedTwinTab]);
+
+  // Live Doğru / Yanlış counters for the active branch + topic
+  const activeScoreStats = useMemo(() => {
+    let correct = 0;
+    let wrong = 0;
+    for (const q of scopedPool) {
+      const rec = vakaAnswers[q.id];
+      if (!rec) continue;
+      if (rec.isCorrect) correct += 1;
+      else wrong += 1;
+    }
+    return { correct, wrong, solved: correct + wrong };
+  }, [scopedPool, vakaAnswers]);
 
   // Calculate branch accuracy for Smart Focus Mode
   const branchWeaknessScore = useMemo(() => {
@@ -148,38 +192,25 @@ const VakaTestScreenInner: React.FC<VakaTestScreenProps> = ({
     return scores;
   }, [vakaAnswers]);
 
-  const visibleBranches = useMemo(() => {
-    if (sessionFilter === 'ALL') return TUS_BRANCHES;
-    return TUS_BRANCHES.filter((b) => b.session === sessionFilter);
-  }, [sessionFilter]);
+  const scopedIdSet = useMemo(
+    () => new Set(scopedPool.map((q) => q.id)),
+    [scopedPool]
+  );
 
-  // Allow browsing & solving across all 11 subjects cleanly; 30-question free demo limit is enforced on answer
-  const effectivePool = sourcePool;
-
-  const sourceIdSet = useMemo(
-    () => new Set(effectivePool.map((q) => q.id)),
-    [effectivePool]
+  const sessionKeptSet = useMemo(
+    () => new Set(sessionKeptIds),
+    [sessionKeptIds]
   );
 
   const isOsymTwinQuestion = (q: (typeof TUS_VAKA_QUESTIONS)[number]) =>
     Boolean(q.isOsymTwin);
 
-  // Keeps pinnedQuestionId in the list so answering a question in "Yeni" or "Yanlışlar" never makes it vanish before clicking Sonraki!
   const filteredQuestions = useMemo(() => {
     const qLower = searchQuery.trim().toLowerCase();
-    const matched = effectivePool.filter((q) => {
-      if (sessionFilter !== 'ALL' && q.session !== sessionFilter) return false;
-      if (branchFilter !== 'ALL' && q.branchId !== branchFilter) return false;
+    const matched = scopedPool.filter((q) => {
       if (difficultyFilter !== 'ALL' && q.difficultyLevel !== difficultyFilter) return false;
-      if (
-        isDedicatedTwinTab &&
-        yearFilter !== 'ALL' &&
-        !(q.osymYearTag || '').includes(yearFilter)
-      ) {
-        return false;
-      }
 
-      if (q.id !== pinnedQuestionId) {
+      if (!sessionKeptSet.has(q.id)) {
         const record = vakaAnswers[q.id];
         if (basketFilter === 'osym_twin' && !isOsymTwinQuestion(q)) return false;
         if (basketFilter === 'unsolved' && record) return false;
@@ -204,8 +235,6 @@ const VakaTestScreenInner: React.FC<VakaTestScreenProps> = ({
     if (!smartFocusMode) return matched;
 
     return [...matched].sort((a, b) => {
-      if (a.id === pinnedQuestionId) return -1;
-      if (b.id === pinnedQuestionId) return 1;
       const recA = vakaAnswers[a.id];
       const recB = vakaAnswers[b.id];
       const statusA = !recA ? 2 : !recA.isCorrect ? 3 : 0;
@@ -219,27 +248,23 @@ const VakaTestScreenInner: React.FC<VakaTestScreenProps> = ({
       return scoreB - scoreA;
     });
   }, [
-    effectivePool,
-    isDedicatedTwinTab,
-    sessionFilter,
-    branchFilter,
+    scopedPool,
     difficultyFilter,
-    yearFilter,
     basketFilter,
     searchQuery,
     vakaAnswers,
     bookmarkedVakaIds,
     smartFocusMode,
     branchWeaknessScore,
-    pinnedQuestionId,
+    sessionKeptSet,
   ]);
 
   useEffect(() => {
     setCurrentIndex(0);
-    setPinnedQuestionId(null);
+    setSessionKeptIds([]);
     setShowClues(false);
     setShowDiffDetails(false);
-  }, [sessionFilter, branchFilter, difficultyFilter, yearFilter, basketFilter, searchQuery, isPro, smartFocusMode, isDedicatedTwinTab]);
+  }, [branchFilter, topicFilter, difficultyFilter, yearFilter, basketFilter, searchQuery, isPro, smartFocusMode, isDedicatedTwinTab]);
 
   const safeIndex =
     filteredQuestions.length > 0
@@ -256,13 +281,14 @@ const VakaTestScreenInner: React.FC<VakaTestScreenProps> = ({
     ? eliminatedMap[currentQuestion.id] || []
     : [];
 
+  // Exact counts scoped to active branch + topic
   const basketCounts = useMemo(() => {
     let unsolved = 0;
     let wrong = 0;
     let correct = 0;
     let osymTwin = 0;
 
-    effectivePool.forEach((q) => {
+    scopedPool.forEach((q) => {
       if (isOsymTwinQuestion(q)) osymTwin++;
       const rec = vakaAnswers[q.id];
       if (!rec) unsolved++;
@@ -270,17 +296,25 @@ const VakaTestScreenInner: React.FC<VakaTestScreenProps> = ({
       else wrong++;
     });
     return {
-      all: effectivePool.length,
+      all: scopedPool.length,
       osymTwin,
       unsolved,
       wrong,
       correct,
-      bookmarked: bookmarkedVakaIds.filter((id) => sourceIdSet.has(id)).length,
+      bookmarked: bookmarkedVakaIds.filter((id) => scopedIdSet.has(id)).length,
     };
-  }, [effectivePool, sourceIdSet, vakaAnswers, bookmarkedVakaIds]);
+  }, [scopedPool, scopedIdSet, vakaAnswers, bookmarkedVakaIds]);
 
   const handleSelectOption = async (letter: OptionLetter) => {
     if (!currentQuestion) return;
+
+    // Prevent accidental overwrite once answered (except retrying a previously wrong item inside 'wrong' basket)
+    const isRetryAllowed =
+      basketFilter === 'wrong' &&
+      currentAnswer &&
+      !currentAnswer.isCorrect &&
+      !sessionKeptSet.has(currentQuestion.id);
+    if (currentAnswer && !isRetryAllowed) return;
 
     // Daily Free Quota Gate: 15 free questions/day -> instant redirect to PRO paywall
     if (!isPro && todayFreeUsed >= DAILY_FREE_VAKA_LIMIT && !currentAnswer) {
@@ -291,8 +325,10 @@ const VakaTestScreenInner: React.FC<VakaTestScreenProps> = ({
       return;
     }
 
-    // Pin current question so it stays visible in "unsolved"/"wrong" baskets while reading the solution
-    setPinnedQuestionId(currentQuestion.id);
+    // Keep this question in the active session list so counter advances cleanly (1/60 -> 2/60 -> 3/60)
+    setSessionKeptIds((prev) =>
+      prev.includes(currentQuestion.id) ? prev : [...prev, currentQuestion.id]
+    );
 
     const isCorrect = letter === currentQuestion.correctOption;
     await triggerHaptic(isCorrect ? 'success' : 'error');
@@ -307,7 +343,6 @@ const VakaTestScreenInner: React.FC<VakaTestScreenProps> = ({
   const handleShuffleJump = () => {
     if (filteredQuestions.length <= 1) return;
     triggerHaptic('light');
-    setPinnedQuestionId(null);
     let nextIdx = Math.floor(Math.random() * filteredQuestions.length);
     if (nextIdx === safeIndex) {
       nextIdx = (safeIndex + 1) % filteredQuestions.length;
@@ -462,7 +497,7 @@ const VakaTestScreenInner: React.FC<VakaTestScreenProps> = ({
     <div className="space-y-2 sm:space-y-3">
       {/* Ultra-Clean Single-Row Top Bar (← Ders | Progress | Bookmark | Filter) */}
       <div className={`rounded-2xl border px-2 py-1.5 sm:px-2.5 sm:py-2 flex items-center gap-1.5 sm:gap-2 ${cardBg}`}>
-        {/* Left: Back to Dersler OR Subject Dropdown */}
+        {/* Left: Back to Subject Topic Picker */}
         {onBackToSubjects && (
           <button
             type="button"
@@ -470,7 +505,7 @@ const VakaTestScreenInner: React.FC<VakaTestScreenProps> = ({
               triggerHaptic('light');
               onBackToSubjects();
             }}
-            aria-label="Derslere Dön"
+            aria-label="Konulara Dön"
             className={`w-9 h-9 sm:w-10 sm:h-10 rounded-xl flex items-center justify-center shrink-0 transition ${
               isLight
                 ? 'bg-slate-100 hover:bg-slate-200/70 text-slate-700'
@@ -481,46 +516,69 @@ const VakaTestScreenInner: React.FC<VakaTestScreenProps> = ({
           </button>
         )}
 
-        <button
-          type="button"
-          onClick={() => {
-            triggerHaptic('selection');
-            setShowSubjectPicker((v) => !v);
-            setShowFilters(false);
-          }}
-          className={`h-9 sm:h-10 inline-flex items-center gap-1 px-2.5 sm:px-3 rounded-xl text-[12.5px] sm:text-[13px] font-extrabold transition shrink-0 max-w-[136px] sm:max-w-[148px] ${
-            showSubjectPicker
-              ? 'bg-blue-600 text-white'
-              : isLight
-              ? 'bg-slate-100 hover:bg-slate-200/70 text-slate-900'
-              : 'bg-white/8 hover:bg-white/12 text-slate-100'
-          }`}
-        >
-          <span className="truncate">
-            {activeBranchMeta
-              ? activeBranchMeta.shortName
-              : isDedicatedTwinTab
-              ? 'Tüm İkizler'
-              : 'Tüm Dersler'}
-          </span>
-          <ChevronDown
-            className={`w-4 h-4 shrink-0 transition-transform ${
-              showSubjectPicker ? 'rotate-180' : ''
-            }`}
-          />
-        </button>
-
-        {/* Center: Clean Progress Counter */}
-        <div className="flex-1 min-w-0 flex flex-col justify-center gap-1 px-0.5">
-          <span
-            className={`text-[11px] font-extrabold tabular-nums text-right whitespace-nowrap ${
-              isLight ? 'text-slate-500' : 'text-slate-400'
+        {/* Active Topic Switcher Pill (Replaces Redundant 11-Subject Picker) */}
+        {activeBranchTopics.length > 0 ? (
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic('selection');
+              setShowTopicPicker((v) => !v);
+              setShowFilters(false);
+            }}
+            className={`h-9 sm:h-10 inline-flex items-center gap-1 px-2 sm:px-3 rounded-xl text-[11.5px] sm:text-[13px] font-extrabold transition shrink-0 max-w-[110px] sm:max-w-[195px] ${
+              showTopicPicker
+                ? 'bg-blue-600 text-white'
+                : isLight
+                ? 'bg-slate-100 hover:bg-slate-200/70 text-slate-900'
+                : 'bg-white/8 hover:bg-white/12 text-slate-100'
             }`}
           >
-            {filteredQuestions.length > 0
-              ? `${(safeIndex + 1).toLocaleString('tr-TR')} / ${filteredQuestions.length.toLocaleString('tr-TR')}`
-              : '0 / 0'}
-          </span>
+            <span className="truncate">
+              {topicFilter !== 'ALL'
+                ? topicFilter
+                : activeBranchMeta
+                ? `${activeBranchMeta.shortName} • Tümü`
+                : 'Tüm Konular'}
+            </span>
+            <ChevronDown
+              className={`w-3.5 h-3.5 shrink-0 transition-transform ${
+                showTopicPicker ? 'rotate-180' : ''
+              }`}
+            />
+          </button>
+        ) : (
+          <div
+            className={`h-9 sm:h-10 inline-flex items-center px-2.5 sm:px-3 rounded-xl text-[12px] sm:text-[13px] font-extrabold shrink-0 ${
+              isLight
+                ? 'bg-slate-100 text-slate-800'
+                : 'bg-white/8 text-slate-100'
+            }`}
+          >
+            <span className="truncate">
+              {activeBranchMeta
+                ? activeBranchMeta.shortName
+                : isDedicatedTwinTab
+                ? 'Tüm İkizler'
+                : 'Tüm Dersler'}
+            </span>
+          </div>
+        )}
+
+        {/* Center: Clean Progress Counter + Live Doğru / Yanlış Counts */}
+        <div className="flex-1 min-w-0 flex flex-col justify-center gap-1 pl-1 pr-0.5 overflow-hidden">
+          <div className="flex items-center justify-end gap-1 text-[10px] sm:text-[11px] font-extrabold tabular-nums whitespace-nowrap">
+            {activeScoreStats.solved > 0 && (
+              <span className="inline-flex items-center gap-0.5 shrink-0">
+                <span className="text-emerald-500">✓{activeScoreStats.correct}</span>
+                <span className="text-rose-500">✗{activeScoreStats.wrong}</span>
+              </span>
+            )}
+            <span className={`truncate ${isLight ? 'text-slate-600' : 'text-slate-300'}`}>
+              {filteredQuestions.length > 0
+                ? `${(safeIndex + 1).toLocaleString('tr-TR')}/${filteredQuestions.length.toLocaleString('tr-TR')}`
+                : '0/0'}
+            </span>
+          </div>
           <div
             className={`h-1.5 w-full rounded-full overflow-hidden ${
               isLight ? 'bg-slate-100' : 'bg-white/10'
@@ -533,18 +591,20 @@ const VakaTestScreenInner: React.FC<VakaTestScreenProps> = ({
           </div>
         </div>
 
-        {/* Right: Only 2 Clean Large Icon Buttons (Bookmark + Filter) */}
-        <div className="flex items-center gap-1.5 shrink-0">
+        {/* Right: Bookmark + Filter */}
+        <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
           {currentQuestion && (
             <button
               type="button"
               onClick={() => {
                 triggerHaptic('light');
-                setPinnedQuestionId(currentQuestion.id);
+                setSessionKeptIds((prev) =>
+                  prev.includes(currentQuestion.id) ? prev : [...prev, currentQuestion.id]
+                );
                 onToggleBookmarkVaka(currentQuestion.id);
               }}
               aria-label="Kaydet"
-              className={`w-10 h-10 rounded-xl flex items-center justify-center transition ${
+              className={`w-9 h-9 sm:w-10 sm:h-10 rounded-xl flex items-center justify-center transition ${
                 isBookmarked
                   ? isLight
                     ? 'bg-amber-100 text-amber-700'
@@ -554,7 +614,7 @@ const VakaTestScreenInner: React.FC<VakaTestScreenProps> = ({
                   : 'bg-white/8 hover:bg-white/12 text-slate-300'
               }`}
             >
-              <Bookmark className={`w-4.5 h-4.5 ${isBookmarked ? 'fill-current' : ''}`} />
+              <Bookmark className={`w-4 h-4 sm:w-4.5 sm:h-4.5 ${isBookmarked ? 'fill-current' : ''}`} />
             </button>
           )}
 
@@ -563,10 +623,10 @@ const VakaTestScreenInner: React.FC<VakaTestScreenProps> = ({
             onClick={() => {
               triggerHaptic('light');
               setShowFilters((v) => !v);
-              setShowSubjectPicker(false);
+              setShowTopicPicker(false);
             }}
             aria-label="Filtre ve Arama"
-            className={`relative w-10 h-10 rounded-xl flex items-center justify-center transition ${
+            className={`relative w-9 h-9 sm:w-10 sm:h-10 rounded-xl flex items-center justify-center transition ${
               showFilters || activeFilterBadgeCount > 0
                 ? 'bg-blue-600 text-white'
                 : isLight
@@ -574,7 +634,7 @@ const VakaTestScreenInner: React.FC<VakaTestScreenProps> = ({
                 : 'bg-white/8 hover:bg-white/12 text-slate-300'
             }`}
           >
-            <SlidersHorizontal className="w-4.5 h-4.5" />
+            <SlidersHorizontal className="w-4 h-4 sm:w-4.5 sm:h-4.5" />
             {activeFilterBadgeCount > 0 && !showFilters && (
               <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-amber-400" />
             )}
@@ -582,108 +642,56 @@ const VakaTestScreenInner: React.FC<VakaTestScreenProps> = ({
         </div>
       </div>
 
-      {/* Collapsible Visual Subject Picker Drawer (1-Tap Switch Between All 11 Subjects) */}
-      {showSubjectPicker && (
-        <div className={`rounded-2xl border p-3 space-y-2.5 ${cardBg}`}>
-          <div className="flex items-center justify-between gap-2">
-            <div
-              className={`inline-flex rounded-xl p-0.5 ${
-                isLight ? 'bg-slate-100' : 'bg-white/6'
-              }`}
-            >
-              {[
-                { id: 'ALL' as const, label: 'Tümü' },
-                { id: 'TTBT' as const, label: 'Temel' },
-                { id: 'KTBT' as const, label: 'Klinik' },
-              ].map((sess) => {
-                const active = sessionFilter === sess.id;
-                return (
-                  <button
-                    key={sess.id}
-                    type="button"
-                    onClick={() => {
-                      triggerHaptic('selection');
-                      setSessionFilter(sess.id);
-                    }}
-                    className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold transition ${
-                      active
-                        ? isLight
-                          ? 'bg-white text-slate-900 shadow-2xs'
-                          : 'bg-[#1D263B] text-white'
-                        : isLight
-                        ? 'text-slate-500'
-                        : 'text-slate-400'
-                    }`}
-                  >
-                    {sess.label}
-                  </button>
-                );
-              })}
-            </div>
+      {/* Collapsible 1-Tap Topic Switcher Drawer for Active Subject */}
+      {showTopicPicker && activeBranchTopics.length > 0 && (
+        <div className={`rounded-2xl border p-2.5 space-y-1.5 max-h-[280px] overflow-y-auto ${cardBg}`}>
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic('selection');
+              setTopicFilter('ALL');
+              setShowTopicPicker(false);
+            }}
+            className={`w-full rounded-xl border px-3 py-2 flex items-center justify-between gap-2 text-left text-xs font-extrabold transition ${
+              topicFilter === 'ALL'
+                ? 'bg-blue-600 border-blue-600 text-white'
+                : isLight
+                ? 'bg-slate-50 border-slate-200/80 text-slate-800 hover:border-blue-300'
+                : 'bg-white/[0.03] border-white/8 text-slate-200 hover:border-blue-400/40'
+            }`}
+          >
+            <span>Tüm {activeBranchMeta?.shortName} Konuları (Karışık)</span>
+            <span className="text-[11px] tabular-nums opacity-80">
+              {activeBranchTopics.reduce((acc, t) => acc + t.count, 0).toLocaleString('tr-TR')}
+            </span>
+          </button>
 
-            <button
-              type="button"
-              onClick={() => {
-                triggerHaptic('light');
-                setBranchFilter('ALL');
-                setSessionFilter('ALL');
-                onPrefChange?.({ branchId: 'ALL' });
-                setShowSubjectPicker(false);
-              }}
-              className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold transition ${
-                branchFilter === 'ALL'
-                  ? 'bg-blue-600 text-white'
-                  : isLight
-                  ? 'bg-slate-100 text-slate-600'
-                  : 'bg-white/8 text-slate-300'
-              }`}
-            >
-              Tüm Dersler ({sourcePool.length.toLocaleString('tr-TR')})
-            </button>
-          </div>
-
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
-            {visibleBranches.map((b) => {
-              const vis = BRANCH_VISUALS[b.id];
-              const Icon = vis.icon;
-              const active = branchFilter === b.id;
-              return (
-                <button
-                  key={b.id}
-                  type="button"
-                  onClick={() => {
-                    triggerHaptic('selection');
-                    setBranchFilter(b.id);
-                    onPrefChange?.({ branchId: b.id });
-                    setShowSubjectPicker(false);
-                  }}
-                  className={`rounded-xl border px-2.5 py-2 flex items-center gap-2 text-left transition ${
-                    active
-                      ? 'bg-blue-600 border-blue-600 text-white'
-                      : isLight
-                      ? 'bg-slate-50/70 border-slate-200/80 hover:border-blue-300 text-slate-800'
-                      : 'bg-white/[0.03] border-white/8 hover:border-blue-400/40 text-slate-200'
-                  }`}
-                >
-                  <Icon
-                    className={`w-4 h-4 shrink-0 ${
-                      active ? 'text-white' : isLight ? vis.lightText : vis.darkText
-                    }`}
-                  />
-                  <span className="text-xs font-extrabold truncate flex-1">
-                    {b.shortName}
-                  </span>
-                  <span
-                    className={`text-[10px] font-bold tabular-nums shrink-0 ${
-                      active ? 'text-blue-100' : 'text-slate-400'
-                    }`}
-                  >
-                    {(branchQuestionCounts[b.id] || 0).toLocaleString('tr-TR')}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
+          {activeBranchTopics.map((item) => {
+            const active = topicFilter === item.topic;
+            return (
+              <button
+                key={item.topic}
+                type="button"
+                onClick={() => {
+                  triggerHaptic('selection');
+                  setTopicFilter(item.topic);
+                  setShowTopicPicker(false);
+                }}
+                className={`w-full rounded-xl border px-3 py-2 flex items-center justify-between gap-2 text-left text-xs font-bold transition ${
+                  active
+                    ? 'bg-blue-600 border-blue-600 text-white'
+                    : isLight
+                    ? 'bg-slate-50/70 border-slate-200/80 text-slate-800 hover:border-blue-300'
+                    : 'bg-white/[0.03] border-white/8 text-slate-200 hover:border-blue-400/40'
+                }`}
+              >
+                <span className="truncate">{item.topic}</span>
+                <span className="text-[11px] tabular-nums shrink-0 opacity-80">
+                  {item.count}
+                </span>
+              </button>
+            );
+          })}
         </div>
       )}
 
@@ -874,14 +882,13 @@ const VakaTestScreenInner: React.FC<VakaTestScreenProps> = ({
             <button
               type="button"
               onClick={() => {
-                setSessionFilter('ALL');
-                setBranchFilter('ALL');
+                setTopicFilter('ALL');
                 setDifficultyFilter('ALL');
                 setYearFilter('ALL');
                 setBasketFilter('all');
                 setSearchQuery('');
                 setSmartFocusMode(false);
-                onPrefChange?.({ branchId: 'ALL', year: 'ALL' });
+                onPrefChange?.({ year: 'ALL' });
               }}
               className="px-3 py-1.5 rounded-xl bg-emerald-600 text-white text-xs font-bold"
             >
@@ -1066,14 +1073,13 @@ const VakaTestScreenInner: React.FC<VakaTestScreenProps> = ({
             })}
           </div>
 
-          {/* Comfortable Prev / Next Controls with Smooth Container Top Scroll */}
+          {/* Comfortable Prev / Next Controls (Cleanly Advances 1/N -> 2/N -> 3/N!) */}
           <div className="grid grid-cols-2 gap-2 sm:gap-2.5 pt-0.5">
             <button
               type="button"
               disabled={safeIndex === 0}
               onClick={() => {
                 triggerHaptic('light');
-                setPinnedQuestionId(null);
                 setCurrentIndex(Math.max(0, safeIndex - 1));
                 setShowClues(false);
                 setShowDiffDetails(false);
@@ -1093,23 +1099,6 @@ const VakaTestScreenInner: React.FC<VakaTestScreenProps> = ({
               type="button"
               onClick={() => {
                 triggerHaptic('light');
-                const scrollTop = () =>
-                  document.getElementById('app-scroll-container')?.scrollTo({ top: 0, behavior: 'smooth' });
-                const wasPinnedAndWillLeave =
-                  pinnedQuestionId === currentQuestion.id &&
-                  (basketFilter === 'unsolved' ||
-                    (basketFilter === 'wrong' && currentAnswer?.isCorrect) ||
-                    (basketFilter === 'bookmarked' && !isBookmarked));
-
-                if (wasPinnedAndWillLeave) {
-                  setPinnedQuestionId(null);
-                  setCurrentIndex(safeIndex);
-                  setShowClues(false);
-                  setShowDiffDetails(false);
-                  scrollTop();
-                  return;
-                }
-
                 if (!isPro && todayFreeUsed >= DAILY_FREE_VAKA_LIMIT) {
                   triggerHaptic('warning');
                   onOpenPaywall(
@@ -1117,24 +1106,14 @@ const VakaTestScreenInner: React.FC<VakaTestScreenProps> = ({
                   );
                   return;
                 }
-                setPinnedQuestionId(null);
                 setCurrentIndex(
                   Math.min(filteredQuestions.length - 1, safeIndex + 1)
                 );
                 setShowClues(false);
                 setShowDiffDetails(false);
-                scrollTop();
+                document.getElementById('app-scroll-container')?.scrollTo({ top: 0, behavior: 'smooth' });
               }}
-              disabled={
-                isPro &&
-                safeIndex >= filteredQuestions.length - 1 &&
-                !(
-                  pinnedQuestionId === currentQuestion.id &&
-                  (basketFilter === 'unsolved' ||
-                    (basketFilter === 'wrong' && currentAnswer?.isCorrect) ||
-                    (basketFilter === 'bookmarked' && !isBookmarked))
-                )
-              }
+              disabled={safeIndex >= filteredQuestions.length - 1}
               className="h-10 sm:h-12 rounded-xl sm:rounded-2xl bg-blue-600 hover:bg-blue-500 text-white text-[13px] sm:text-sm font-extrabold inline-flex items-center justify-center gap-1.5 shadow-sm shadow-blue-600/20 transition active:scale-[0.98] disabled:opacity-40"
             >
               <span>Sonraki</span>

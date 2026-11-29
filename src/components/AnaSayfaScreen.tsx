@@ -1,13 +1,22 @@
 import React, { useMemo, useState } from 'react';
 import {
+  ChevronLeft,
   ChevronRight,
   Clock,
   Flame,
+  Layers,
+  Search,
+  Sparkles,
+  X,
 } from 'lucide-react';
 import {
+  SPOT_TOPIC_BY_ID,
   STATIC_BRANCH_COUNTS,
+  STATIC_BRANCH_TOPICS,
   TUS_BRANCHES,
   TusBranchId,
+  TWIN_VAKA_ID_SET,
+  VAKA_TOPIC_BY_ID,
 } from '../data/tusMedicalRepository';
 import { BRANCH_VISUALS } from '../data/branchVisuals';
 import { triggerHaptic } from '../services/nativeBridge';
@@ -16,54 +25,101 @@ import {
   TusStudyState,
 } from '../services/studyStorage';
 
+export type StudyModeFilter = 'vaka' | 'cikmis' | 'spot';
+
 interface AnaSayfaScreenProps {
   studyState: TusStudyState;
   isPro: boolean;
   isLight: boolean;
   totalSolvedCount: number;
   priceLabel?: string;
+  selectedBranchForTopics: TusBranchId | null;
+  studyMode: StudyModeFilter;
+  onChangeStudyMode: (mode: StudyModeFilter) => void;
+  onSelectBranchForTopics: (branchId: TusBranchId | null) => void;
   onNavigateTab: (
     tab: 'vaka' | 'cikmis' | 'spot' | 'deneme' | 'analiz' | 'beklenen',
     options?: {
       basket?: 'all' | 'osym_twin' | 'unsolved' | 'wrong' | 'correct' | 'bookmarked';
       branchId?: 'ALL' | TusBranchId;
+      topic?: string;
       pearlId?: string;
     }
   ) => void;
   onOpenPaywall: (reason?: string) => void;
 }
 
-type StudyModeFilter = 'vaka' | 'cikmis' | 'spot';
-
 export const AnaSayfaScreen: React.FC<AnaSayfaScreenProps> = React.memo(
   ({
     studyState,
     isLight,
+    selectedBranchForTopics,
+    studyMode,
+    onChangeStudyMode,
+    onSelectBranchForTopics,
     onNavigateTab,
   }) => {
-    const [studyMode, setStudyMode] = useState<StudyModeFilter>('vaka');
     const [sessionTab, setSessionTab] = useState<'ALL' | 'TTBT' | 'KTBT'>('ALL');
+    const [topicSearch, setTopicSearch] = useState('');
 
     const countdown = useMemo(
       () => getTusCountdownParts(studyState.targetTusDate),
       [studyState.targetTusDate]
     );
 
-    const branchSolvedMap = useMemo(() => {
-      const vakaByBranch: Record<string, number> = {};
-      const twinByBranch: Record<string, number> = {};
-      const spotByBranch: Record<string, number> = {};
+    const solvedMaps = useMemo(() => {
+      const vakaByBranch: Record<string, { solved: number; correct: number; wrong: number }> = {};
+      const twinByBranch: Record<string, { solved: number; correct: number; wrong: number }> = {};
+      const spotByBranch: Record<string, { solved: number; correct: number; wrong: number }> = {};
+      const vakaByTopic: Record<string, { solved: number; correct: number; wrong: number }> = {};
+      const twinByTopic: Record<string, { solved: number; correct: number; wrong: number }> = {};
+      const spotByTopic: Record<string, { solved: number; correct: number; wrong: number }> = {};
+
+      const bump = (
+        map: Record<string, { solved: number; correct: number; wrong: number }>,
+        key: string,
+        isCorrect: boolean
+      ) => {
+        let cur = map[key];
+        if (!cur) {
+          cur = { solved: 0, correct: 0, wrong: 0 };
+          map[key] = cur;
+        }
+        cur.solved += 1;
+        if (isCorrect) cur.correct += 1;
+        else cur.wrong += 1;
+      };
 
       for (const [id, rec] of Object.entries(studyState.vakaAnswers)) {
-        vakaByBranch[rec.branchId] = (vakaByBranch[rec.branchId] || 0) + 1;
-        if (id.startsWith('twin-')) {
-          twinByBranch[rec.branchId] = (twinByBranch[rec.branchId] || 0) + 1;
+        bump(vakaByBranch, rec.branchId, rec.isCorrect);
+        const topic = VAKA_TOPIC_BY_ID.get(id);
+        if (topic) {
+          bump(vakaByTopic, `${rec.branchId}|${topic}`, rec.isCorrect);
+        }
+        if (TWIN_VAKA_ID_SET.has(id)) {
+          bump(twinByBranch, rec.branchId, rec.isCorrect);
+          if (topic) {
+            bump(twinByTopic, `${rec.branchId}|${topic}`, rec.isCorrect);
+          }
         }
       }
-      for (const rec of Object.values(studyState.spotAnswers)) {
-        spotByBranch[rec.branchId] = (spotByBranch[rec.branchId] || 0) + 1;
+
+      for (const [id, rec] of Object.entries(studyState.spotAnswers)) {
+        bump(spotByBranch, rec.branchId, rec.isCorrect);
+        const topic = SPOT_TOPIC_BY_ID.get(id);
+        if (topic) {
+          bump(spotByTopic, `${rec.branchId}|${topic}`, rec.isCorrect);
+        }
       }
-      return { vakaByBranch, twinByBranch, spotByBranch };
+
+      return {
+        vakaByBranch,
+        twinByBranch,
+        spotByBranch,
+        vakaByTopic,
+        twinByTopic,
+        spotByTopic,
+      };
     }, [studyState.vakaAnswers, studyState.spotAnswers]);
 
     const dailyPct = Math.min(
@@ -88,27 +144,318 @@ export const AnaSayfaScreen: React.FC<AnaSayfaScreenProps> = React.memo(
     const getBranchNumbers = (branchId: TusBranchId) => {
       const counts = STATIC_BRANCH_COUNTS[branchId];
       if (studyMode === 'cikmis') {
+        const st = solvedMaps.twinByBranch[branchId];
         return {
           total: counts?.twin || 0,
-          solved: branchSolvedMap.twinByBranch[branchId] || 0,
+          solved: st?.solved || 0,
+          correct: st?.correct || 0,
+          wrong: st?.wrong || 0,
         };
       }
       if (studyMode === 'spot') {
+        const st = solvedMaps.spotByBranch[branchId];
         return {
           total: counts?.spot || 0,
-          solved: branchSolvedMap.spotByBranch[branchId] || 0,
+          solved: st?.solved || 0,
+          correct: st?.correct || 0,
+          wrong: st?.wrong || 0,
         };
       }
+      const st = solvedMaps.vakaByBranch[branchId];
       return {
         total: counts?.vaka || 0,
-        solved: branchSolvedMap.vakaByBranch[branchId] || 0,
+        solved: st?.solved || 0,
+        correct: st?.correct || 0,
+        wrong: st?.wrong || 0,
       };
     };
 
+    const modeUnitLabel = studyMode === 'spot' ? 'spot' : 'soru';
+
+    // =========================================================================
+    // LEVEL 2: SUBJECT TOPIC PICKER ("Konu Seçimi")
+    // =========================================================================
+    if (selectedBranchForTopics) {
+      const branch =
+        TUS_BRANCHES.find((b) => b.id === selectedBranchForTopics) || TUS_BRANCHES[0];
+      const vis = BRANCH_VISUALS[branch.id];
+      const BranchIcon = vis.icon;
+      const allBranchTopics = STATIC_BRANCH_TOPICS[branch.id] || [];
+      const branchNums = getBranchNumbers(branch.id);
+      const branchPct =
+        branchNums.total > 0
+          ? Math.min(100, Math.round((branchNums.solved / branchNums.total) * 100))
+          : 0;
+
+      const modeTopics = allBranchTopics
+        .map((t) => {
+          const total =
+            studyMode === 'cikmis'
+              ? t.twin
+              : studyMode === 'spot'
+              ? t.spot
+              : t.vaka;
+          const stKey = `${branch.id}|${t.topic}`;
+          const st =
+            studyMode === 'cikmis'
+              ? solvedMaps.twinByTopic[stKey]
+              : studyMode === 'spot'
+              ? solvedMaps.spotByTopic[stKey]
+              : solvedMaps.vakaByTopic[stKey];
+          return {
+            topic: t.topic,
+            total,
+            solved: st?.solved || 0,
+            correct: st?.correct || 0,
+            wrong: st?.wrong || 0,
+          };
+        })
+        .filter((t) => t.total > 0);
+
+      const qLower = topicSearch.trim().toLocaleLowerCase('tr-TR');
+      const filteredTopics = qLower
+        ? modeTopics.filter((t) =>
+            t.topic.toLocaleLowerCase('tr-TR').includes(qLower)
+          )
+        : modeTopics;
+
+      return (
+        <div className="space-y-3 pb-4">
+          {/* Subject Header + Back to Dersler */}
+          <div className={`rounded-2xl border p-3 flex items-center gap-2.5 ${cardSurface}`}>
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('light');
+                setTopicSearch('');
+                onSelectBranchForTopics(null);
+              }}
+              aria-label="Derslere Dön"
+              className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 transition ${
+                isLight
+                  ? 'bg-slate-100 hover:bg-slate-200/80 text-slate-700'
+                  : 'bg-white/8 hover:bg-white/12 text-slate-200'
+              }`}
+            >
+              <ChevronLeft className="w-5 h-5" />
+            </button>
+
+            <div
+              className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${
+                isLight
+                  ? `${vis.lightBg} ${vis.lightText}`
+                  : `${vis.darkBg} ${vis.darkText}`
+              }`}
+            >
+              <BranchIcon className="w-5 h-5" />
+            </div>
+
+            <div className="min-w-0 flex-1">
+              <h1 className="text-[15px] font-extrabold truncate leading-tight">
+                {branch.shortName}
+              </h1>
+              <p
+                className={`text-[11.5px] font-semibold mt-0.5 tabular-nums ${
+                  isLight ? 'text-slate-500' : 'text-slate-400'
+                }`}
+              >
+                {modeTopics.length} konu • {branchNums.total.toLocaleString('tr-TR')}{' '}
+                {modeUnitLabel}
+              </p>
+            </div>
+
+            {branchNums.solved > 0 && (
+              <div className="flex items-center gap-1.5 text-[11px] font-extrabold tabular-nums shrink-0">
+                <span className="px-2 py-0.5 rounded-lg bg-emerald-500/15 text-emerald-600 dark:text-emerald-300">
+                  ✓ {branchNums.correct}
+                </span>
+                <span className="px-2 py-0.5 rounded-lg bg-rose-500/15 text-rose-600 dark:text-rose-300">
+                  ✗ {branchNums.wrong}
+                </span>
+              </div>
+            )}
+          </div>
+
+          {/* 3-Way Study Mode Switcher for this Subject */}
+          <div
+            className={`grid grid-cols-3 rounded-2xl p-1 ${
+              isLight ? 'bg-slate-200/75' : 'bg-white/[0.07]'
+            }`}
+          >
+            {[
+              { id: 'vaka' as const, label: 'Vaka' },
+              { id: 'cikmis' as const, label: 'Çıkmış İkiz' },
+              { id: 'spot' as const, label: 'D/Y Spot' },
+            ].map((m) => {
+              const active = studyMode === m.id;
+              return (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('selection');
+                    onChangeStudyMode(m.id);
+                  }}
+                  className={`h-9 rounded-xl text-[12.5px] font-extrabold transition ${
+                    active
+                      ? 'bg-blue-600 text-white shadow-xs'
+                      : isLight
+                      ? 'text-slate-600 hover:text-slate-900'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  {m.label}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Primary 1-Tap Card: Solve All Mixed Topics */}
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic('medium');
+              onNavigateTab(studyMode, {
+                basket: 'unsolved',
+                branchId: branch.id,
+                topic: 'ALL',
+              });
+            }}
+            className="w-full rounded-2xl bg-gradient-to-r from-blue-600 to-blue-500 hover:from-blue-500 hover:to-blue-400 text-white px-4 py-3.5 flex items-center justify-between gap-3 text-left shadow-sm shadow-blue-600/20 transition active:scale-[0.985]"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-10 h-10 rounded-xl bg-white/15 flex items-center justify-center shrink-0">
+                <Sparkles className="w-5 h-5 text-white" />
+              </div>
+              <div className="min-w-0">
+                <div className="text-[14px] font-extrabold leading-tight">
+                  Tüm {branch.shortName} (Karışık Çöz)
+                </div>
+                <div className="text-[11.5px] font-semibold text-blue-100 mt-0.5 tabular-nums">
+                  {branchNums.solved > 0
+                    ? `${branchNums.solved.toLocaleString('tr-TR')} / ${branchNums.total.toLocaleString('tr-TR')} çözüldü (%${branchPct})`
+                    : `${branchNums.total.toLocaleString('tr-TR')} ${modeUnitLabel} hazır`}
+                </div>
+              </div>
+            </div>
+            <ChevronRight className="w-5 h-5 text-white/90 shrink-0" />
+          </button>
+
+          {/* Topic Search (Shown cleanly for subjects with many topics) */}
+          {modeTopics.length > 10 && (
+            <div className="relative">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={topicSearch}
+                onChange={(e) => setTopicSearch(e.target.value)}
+                placeholder={`${branch.shortName} konularında ara...`}
+                className={`w-full h-10 rounded-xl pl-9 pr-9 text-xs font-medium border outline-none transition ${
+                  isLight
+                    ? 'bg-white border-slate-200 text-slate-900 placeholder:text-slate-400 focus:border-blue-500'
+                    : 'bg-[#121826] border-white/10 text-slate-100 placeholder:text-slate-500 focus:border-blue-400'
+                }`}
+              />
+              {topicSearch && (
+                <button
+                  type="button"
+                  onClick={() => setTopicSearch('')}
+                  aria-label="Temizle"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-600"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+          )}
+
+          {/* Topic List */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between px-0.5">
+              <span
+                className={`text-xs font-extrabold flex items-center gap-1.5 ${
+                  isLight ? 'text-slate-600' : 'text-slate-300'
+                }`}
+              >
+                <Layers className="w-3.5 h-3.5 text-blue-500" />
+                <span>Konulara Göre Seç ({filteredTopics.length})</span>
+              </span>
+            </div>
+
+            {filteredTopics.length === 0 ? (
+              <div className={`rounded-2xl border p-6 text-center text-xs font-semibold ${cardSurface}`}>
+                Bu aramayla eşleşen konu bulunamadı.
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {filteredTopics.map((item) => {
+                  const pct =
+                    item.total > 0
+                      ? Math.min(100, Math.round((item.solved / item.total) * 100))
+                      : 0;
+                  return (
+                    <button
+                      key={item.topic}
+                      type="button"
+                      onClick={() => {
+                        triggerHaptic('light');
+                        onNavigateTab(studyMode, {
+                          basket: 'unsolved',
+                          branchId: branch.id,
+                          topic: item.topic,
+                        });
+                      }}
+                      className={`group rounded-2xl border px-3.5 py-3 flex items-center gap-3 text-left transition active:scale-[0.985] ${cardSurface}`}
+                    >
+                      <div className="min-w-0 flex-1 space-y-1.5">
+                        <div className="text-[13.5px] font-extrabold leading-snug line-clamp-2">
+                          {item.topic}
+                        </div>
+
+                        <div className="flex items-center justify-between gap-2 text-[11px] font-bold tabular-nums">
+                          <span className={isLight ? 'text-slate-500' : 'text-slate-400'}>
+                            {item.solved > 0
+                              ? `${item.solved}/${item.total} ${modeUnitLabel}`
+                              : `${item.total} ${modeUnitLabel}`}
+                          </span>
+                          {item.solved > 0 && (
+                            <span className="flex items-center gap-1.5">
+                              <span className="text-emerald-500">✓{item.correct}</span>
+                              <span className="text-rose-500">✗{item.wrong}</span>
+                            </span>
+                          )}
+                        </div>
+
+                        <div
+                          className={`h-1.5 rounded-full overflow-hidden ${
+                            isLight ? 'bg-slate-100' : 'bg-white/8'
+                          }`}
+                        >
+                          <div
+                            className={`h-full rounded-full ${vis.barColor} transition-all duration-300`}
+                            style={{ width: `${Math.max(pct > 0 ? 5 : 0, pct)}%` }}
+                          />
+                        </div>
+                      </div>
+
+                      <ChevronRight className="w-4 h-4 text-slate-400 shrink-0 group-hover:translate-x-0.5 transition" />
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+      );
+    }
+
+    // =========================================================================
+    // LEVEL 1: SUBJECTS OVERVIEW ("Dersler")
+    // =========================================================================
     return (
-      <div className="space-y-3.5 pb-4">
-        {/* 1. Minimal Status Bar (Zero Extra Buttons, Zero Noise) */}
-        <div className={`rounded-2xl border px-4 py-3 space-y-2 ${cardSurface}`}>
+      <div className="space-y-3 pb-4">
+        {/* 1. Minimal Status Bar */}
+        <div className={`rounded-2xl border px-3.5 py-2.5 space-y-2 ${cardSurface}`}>
           <div className="flex items-center justify-between gap-2 text-xs font-extrabold">
             <div className="flex items-center gap-2">
               <span
@@ -147,7 +494,7 @@ export const AnaSayfaScreen: React.FC<AnaSayfaScreenProps> = React.memo(
           </div>
         </div>
 
-        {/* 2. Generous 3-Way Question Type Switcher (44px Height — Tap Subject Below to Solve!) */}
+        {/* 2. 3-Way Question Type Switcher */}
         <div
           className={`grid grid-cols-3 rounded-2xl p-1 ${
             isLight ? 'bg-slate-200/75' : 'bg-white/[0.07]'
@@ -165,7 +512,7 @@ export const AnaSayfaScreen: React.FC<AnaSayfaScreenProps> = React.memo(
                 type="button"
                 onClick={() => {
                   triggerHaptic('selection');
-                  setStudyMode(m.id);
+                  onChangeStudyMode(m.id);
                 }}
                 className={`h-10 rounded-xl text-[13px] font-extrabold transition ${
                   active
@@ -181,7 +528,7 @@ export const AnaSayfaScreen: React.FC<AnaSayfaScreenProps> = React.memo(
           })}
         </div>
 
-        {/* 3. Subject-First List: Tap Any Subject -> Straight Into Clean Question Solver */}
+        {/* 3. Subject List: Tap Any Subject -> Opens Subject's Topic Picker */}
         <div className="space-y-2.5">
           <div className="flex items-center justify-between gap-2 px-0.5">
             <h1 className="text-[15px] font-extrabold tracking-tight">
@@ -224,12 +571,14 @@ export const AnaSayfaScreen: React.FC<AnaSayfaScreenProps> = React.memo(
             </div>
           </div>
 
-          {/* Generous, Tactile 64px Subject Cards */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             {visibleBranches.map((branch) => {
               const vis = BRANCH_VISUALS[branch.id];
               const Icon = vis.icon;
-              const { total, solved } = getBranchNumbers(branch.id);
+              const { total, solved, correct, wrong } = getBranchNumbers(branch.id);
+              const topicCount = (STATIC_BRANCH_TOPICS[branch.id] || []).filter((t) =>
+                studyMode === 'cikmis' ? t.twin > 0 : studyMode === 'spot' ? t.spot > 0 : t.vaka > 0
+              ).length;
               const pct =
                 total > 0 ? Math.min(100, Math.round((solved / total) * 100)) : 0;
 
@@ -239,12 +588,13 @@ export const AnaSayfaScreen: React.FC<AnaSayfaScreenProps> = React.memo(
                   type="button"
                   onClick={() => {
                     triggerHaptic('light');
-                    onNavigateTab(studyMode, {
-                      basket: 'unsolved',
-                      branchId: branch.id,
-                    });
+                    setTopicSearch('');
+                    onSelectBranchForTopics(branch.id);
+                    document
+                      .getElementById('app-scroll-container')
+                      ?.scrollTo({ top: 0, behavior: 'smooth' });
                   }}
-                  className={`group min-h-[64px] rounded-2xl border px-3.5 py-3 flex items-center gap-3.5 text-left transition active:scale-[0.985] ${cardSurface}`}
+                  className={`group min-h-[66px] rounded-2xl border px-3.5 py-3 flex items-center gap-3.5 text-left transition active:scale-[0.985] ${cardSurface}`}
                 >
                   <div
                     className={`w-11 h-11 rounded-2xl border flex items-center justify-center shrink-0 ${
@@ -262,23 +612,31 @@ export const AnaSayfaScreen: React.FC<AnaSayfaScreenProps> = React.memo(
                         {branch.shortName}
                       </span>
                       <span
-                        className={`text-xs font-bold tabular-nums shrink-0 ${
+                        className={`text-[11px] font-bold tabular-nums shrink-0 ${
                           isLight ? 'text-slate-400' : 'text-slate-500'
                         }`}
                       >
-                        {total.toLocaleString('tr-TR')}
+                        {topicCount} konu • {total.toLocaleString('tr-TR')}
                       </span>
                     </div>
 
-                    <div
-                      className={`h-1.5 rounded-full overflow-hidden ${
-                        isLight ? 'bg-slate-100' : 'bg-white/8'
-                      }`}
-                    >
+                    <div className="flex items-center gap-2">
                       <div
-                        className={`h-full rounded-full ${vis.barColor} transition-all duration-300`}
-                        style={{ width: `${Math.max(pct > 0 ? 4 : 0, pct)}%` }}
-                      />
+                        className={`h-1.5 flex-1 rounded-full overflow-hidden ${
+                          isLight ? 'bg-slate-100' : 'bg-white/8'
+                        }`}
+                      >
+                        <div
+                          className={`h-full rounded-full ${vis.barColor} transition-all duration-300`}
+                          style={{ width: `${Math.max(pct > 0 ? 4 : 0, pct)}%` }}
+                        />
+                      </div>
+                      {solved > 0 && (
+                        <span className="text-[10.5px] font-extrabold tabular-nums shrink-0 flex items-center gap-1">
+                          <span className="text-emerald-500">✓{correct}</span>
+                          <span className="text-rose-500">✗{wrong}</span>
+                        </span>
+                      )}
                     </div>
                   </div>
 

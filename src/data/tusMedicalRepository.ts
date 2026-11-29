@@ -1454,6 +1454,9 @@ const REPOSITORY = buildTusRepository();
 export const TUS_VAKA_QUESTIONS: TusVakaQuestion[] = REPOSITORY.vakaQuestions;
 export const TUS_OSYM_TWIN_QUESTIONS: TusVakaQuestion[] =
   TUS_VAKA_QUESTIONS.filter((q) => Boolean(q.isOsymTwin));
+export const TWIN_VAKA_ID_SET: Set<string> = new Set(
+  TUS_OSYM_TWIN_QUESTIONS.map((q) => q.id)
+);
 export const TUS_SPOT_CARDS: TusSpotCard[] = REPOSITORY.spotCards;
 
 export const TOTAL_INTERACTIVE_TUS_ITEMS =
@@ -1498,6 +1501,89 @@ function computeStaticBranchCounts(): Record<TusBranchId | 'ALL', StaticBranchCo
 }
 
 export const STATIC_BRANCH_COUNTS = computeStaticBranchCounts();
+
+export interface StaticBranchTopicSummary {
+  topic: string;
+  vaka: number;
+  twin: number;
+  spot: number;
+}
+
+export function normalizeTopicLabel(rawSubTopic: string): string {
+  return rawSubTopic
+    .replace(/^ÖSYM İkizi\s*•\s*/i, '')
+    .replace(/\s*\(20\d{2}[–-]20\d{2}\s*TUS\)\s*$/i, '')
+    .trim();
+}
+
+export function getVakaTopic(q: TusVakaQuestion): string {
+  const raw =
+    q instanceof VirtualStructuredVakaQuestion
+      ? ALL_STRUCTURED_CLUSTERS[q._cIdx].subTopic
+      : q.subTopic;
+  return normalizeTopicLabel(raw);
+}
+
+export function getSpotTopic(s: TusSpotCard): string {
+  const raw =
+    s instanceof VirtualStructuredSpotCard
+      ? ALL_STRUCTURED_CLUSTERS[s._cIdx].subTopic
+      : s.subTopic;
+  return normalizeTopicLabel(raw);
+}
+
+function computeStaticBranchTopics(): {
+  byBranch: Record<TusBranchId, StaticBranchTopicSummary[]>;
+  vakaTopicById: Map<string, string>;
+  spotTopicById: Map<string, string>;
+} {
+  const mapByBranch = {} as Record<TusBranchId, Map<string, StaticBranchTopicSummary>>;
+  const vakaTopicById = new Map<string, string>();
+  const spotTopicById = new Map<string, string>();
+
+  for (const b of TUS_BRANCHES) {
+    mapByBranch[b.id] = new Map<string, StaticBranchTopicSummary>();
+  }
+
+  for (const q of TUS_VAKA_QUESTIONS) {
+    const topic = getVakaTopic(q);
+    vakaTopicById.set(q.id, topic);
+    const bMap = mapByBranch[q.branchId];
+    if (!bMap) continue;
+    let entry = bMap.get(topic);
+    if (!entry) {
+      entry = { topic, vaka: 0, twin: 0, spot: 0 };
+      bMap.set(topic, entry);
+    }
+    entry.vaka += 1;
+    if (q.isOsymTwin) entry.twin += 1;
+  }
+
+  for (const s of TUS_SPOT_CARDS) {
+    const topic = getSpotTopic(s);
+    spotTopicById.set(s.id, topic);
+    const bMap = mapByBranch[s.branchId];
+    if (!bMap) continue;
+    let entry = bMap.get(topic);
+    if (!entry) {
+      entry = { topic, vaka: 0, twin: 0, spot: 0 };
+      bMap.set(topic, entry);
+    }
+    entry.spot += 1;
+  }
+
+  const byBranch = {} as Record<TusBranchId, StaticBranchTopicSummary[]>;
+  for (const b of TUS_BRANCHES) {
+    byBranch[b.id] = Array.from(mapByBranch[b.id].values());
+  }
+
+  return { byBranch, vakaTopicById, spotTopicById };
+}
+
+const STATIC_TOPIC_INDEX = computeStaticBranchTopics();
+export const STATIC_BRANCH_TOPICS = STATIC_TOPIC_INDEX.byBranch;
+export const VAKA_TOPIC_BY_ID = STATIC_TOPIC_INDEX.vakaTopicById;
+export const SPOT_TOPIC_BY_ID = STATIC_TOPIC_INDEX.spotTopicById;
 
 // ============================================================================
 // 2,800+ "2027-TUS MUHTEMEL ÇIKACAKLAR & ALTIN SPOT KÖŞESİ" REPOSITORY
