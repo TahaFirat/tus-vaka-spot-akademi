@@ -25,6 +25,7 @@ import {
 } from '../data/tusMedicalRepository';
 import {
   DAILY_FREE_PEARL_LIMIT,
+  getNativePlatform,
   shareClinicalSummary,
   triggerHaptic,
 } from '../services/nativeBridge';
@@ -561,19 +562,21 @@ export const BeklenenSpotlarScreen: React.FC<BeklenenSpotlarScreenProps> = React
           </div>
         )}
 
-        {/* Kompakt Açılır Widget İpucu */}
-        <details className={`rounded-2xl border px-3.5 py-2.5 text-xs ${cardBg}`}>
-          <summary className="cursor-pointer list-none flex items-center justify-between gap-2 font-extrabold">
-            <span className="flex items-center gap-1.5">
-              <Smartphone className="w-4 h-4 text-[#2563EB]" />
-              <span>iPhone Ana Ekran Widgetları</span>
-            </span>
-            <span className="text-[11px] text-slate-400">Nasıl Eklenir ▾</span>
-          </summary>
-          <p className="pt-2 text-[11px] text-slate-400 leading-relaxed">
-            Ana ekrana basılı tut → <strong>+</strong> → <strong>TUS Akademi</strong> widgetını ekle. Beğendiğin spotu <strong>Widget’a Sabitle</strong> ile ana ekranında tutabilirsin.
-          </p>
-        </details>
+        {/* Kompakt Açılır Widget İpucu (Sadece iOS / Web) */}
+        {getNativePlatform() !== 'android' && (
+          <details className={`rounded-2xl border px-3.5 py-2.5 text-xs ${cardBg}`}>
+            <summary className="cursor-pointer list-none flex items-center justify-between gap-2 font-extrabold">
+              <span className="flex items-center gap-1.5">
+                <Smartphone className="w-4 h-4 text-[#2563EB]" />
+                <span>iPhone Ana Ekran Widgetları</span>
+              </span>
+              <span className="text-[11px] text-slate-400">Nasıl Eklenir ▾</span>
+            </summary>
+            <p className="pt-2 text-[11px] text-slate-400 leading-relaxed">
+              Ana ekrana basılı tut → <strong>+</strong> → <strong>TUS Akademi</strong> widgetını ekle. Beğendiğin spotu <strong>Widget’a Sabitle</strong> ile ana ekranında tutabilirsin.
+            </p>
+          </details>
+        )}
       </div>
     );
   }

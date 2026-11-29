@@ -18,6 +18,7 @@ import {
   PRO_PRODUCT_ID,
   PRO_SIXMONTH_PRICE_LABEL,
   PRO_SIXMONTH_PRODUCT_ID,
+  getNativePlatform,
   purchaseLifetimePro,
   refreshNativeProPrice,
   restoreLifetimePro,
@@ -55,6 +56,7 @@ export const PaywallModal: React.FC<PaywallModalProps> = ({
   const [loading, setLoading] = useState<'purchase' | 'restore' | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [statusTone, setStatusTone] = useState<'success' | 'error'>('success');
+  const isAndroid = getNativePlatform() === 'android';
 
   const isPlanAvailable = (productId: string) => {
     if (!availableProductIds || availableProductIds.length === 0) return true;
@@ -134,7 +136,9 @@ export const PaywallModal: React.FC<PaywallModalProps> = ({
     if (!activeIsAvailable) {
       setStatusTone('error');
       setStatusMessage(
-        'Bu abonelik paketi şu anda Apple onay aşamasında. Aktif başka bir plan seçebilir veya kısa süre sonra tekrar deneyebilirsiniz.'
+        isAndroid
+          ? 'Bu abonelik paketi şu anda Google Play onay aşamasında. Aktif başka bir plan seçebilir veya kısa süre sonra tekrar deneyebilirsiniz.'
+          : 'Bu abonelik paketi şu anda Apple onay aşamasında. Aktif başka bir plan seçebilir veya kısa süre sonra tekrar deneyebilirsiniz.'
       );
       return;
     }
@@ -370,7 +374,9 @@ export const PaywallModal: React.FC<PaywallModalProps> = ({
           <Sparkles className="w-4 h-4 shrink-0" />
           <span>
             {loading === 'purchase'
-              ? 'Apple StoreKit Onaylanıyor...'
+              ? isAndroid
+                ? 'Google Play Onaylanıyor...'
+                : 'Apple StoreKit Onaylanıyor...'
               : !activeIsAvailable
               ? 'Bu Plan Onay Aşamasında'
               : `${activePlan.title} • ${activePlan.price}`}
@@ -385,7 +391,9 @@ export const PaywallModal: React.FC<PaywallModalProps> = ({
                 isLight ? 'text-slate-400' : 'text-slate-500'
               }`}
             >
-              Abonelik ({activePlan.price} / {activePlan.unit}), dönem bitiminden en az 24 saat önce iptal edilmedikçe otomatik yenilenir. Apple ID Ayarlarından istediğiniz an iptal edebilirsiniz.
+              {isAndroid
+                ? `Abonelik (${activePlan.price} / ${activePlan.unit}), dönem bitiminden önce iptal edilmedikçe otomatik yenilenir. Google Play > Ödemeler ve abonelikler bölümünden istediğiniz an iptal edebilirsiniz.`
+                : `Abonelik (${activePlan.price} / ${activePlan.unit}), dönem bitiminden en az 24 saat önce iptal edilmedikçe otomatik yenilenir. Apple ID Ayarlarından istediğiniz an iptal edebilirsiniz.`}
             </p>
           )}
 
@@ -419,7 +427,7 @@ export const PaywallModal: React.FC<PaywallModalProps> = ({
             >
               <span className="inline-flex items-center gap-1">
                 <ShieldCheck className="w-3 h-3 text-emerald-500" />
-                Apple StoreKit
+                {isAndroid ? 'Google Play' : 'Apple StoreKit'}
               </span>
               <span>•</span>
               <a

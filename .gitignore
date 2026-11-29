@@ -5,8 +5,15 @@ dist-ssr/
 .DS_Store
 scratch/
 apple_certs/
+android_certs/
 app_store_assets/
+play_store_assets/
+android/keystore.properties
 *.ipa
+*.aab
+*.apk
+*.jks
+*.keystore
 *.p12
 *.p8
 *.key

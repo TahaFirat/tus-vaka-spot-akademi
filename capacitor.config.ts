@@ -13,6 +13,10 @@ const config: CapacitorConfig = {
     backgroundColor: '#09141A',
     preferredContentMode: 'mobile',
   },
+  android: {
+    backgroundColor: '#0A0E17',
+    allowMixedContent: false,
+  },
 };
 
 export default config;

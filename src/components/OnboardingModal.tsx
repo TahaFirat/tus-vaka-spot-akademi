@@ -173,34 +173,34 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
                 key={branch.id}
                 type="button"
                 onClick={() => handlePickSubject(branch.id)}
-                className={`group rounded-2xl border p-2.5 flex items-center gap-2.5 text-left transition active:scale-[0.98] ${
+                className={`group rounded-2xl border p-2 sm:p-2.5 flex items-center gap-2 sm:gap-2.5 text-left transition active:scale-[0.98] ${
                   isLight
                     ? 'bg-white border-slate-200/90 hover:border-blue-400 hover:bg-blue-50/30'
                     : 'bg-white/[0.03] border-white/10 hover:border-blue-400/50 hover:bg-white/[0.06]'
                 }`}
               >
                 <div
-                  className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 ${
+                  className={`w-8 h-8 sm:w-9 sm:h-9 rounded-xl border flex items-center justify-center shrink-0 ${
                     isLight
                       ? `${vis.lightBg} ${vis.lightText}`
                       : `${vis.darkBg} ${vis.darkText}`
                   }`}
                 >
-                  <Icon className="w-4.5 h-4.5" />
+                  <Icon className="w-4 h-4 sm:w-4.5 sm:h-4.5" />
                 </div>
                 <div className="min-w-0 flex-1">
-                  <div className="text-xs font-extrabold truncate leading-tight">
+                  <div className="text-[11.5px] sm:text-xs font-extrabold truncate leading-tight">
                     {branch.shortName}
                   </div>
                   <div
-                    className={`text-[10.5px] font-semibold tabular-nums mt-0.5 ${
+                    className={`text-[10px] sm:text-[10.5px] font-semibold tabular-nums mt-0.5 ${
                       isLight ? 'text-slate-400' : 'text-slate-500'
                     }`}
                   >
                     {count.toLocaleString('tr-TR')} soru
                   </div>
                 </div>
-                <ChevronRight className="w-3.5 h-3.5 text-slate-400 shrink-0 group-hover:translate-x-0.5 transition" />
+                <ChevronRight className="hidden sm:block w-3.5 h-3.5 text-slate-400 shrink-0 group-hover:translate-x-0.5 transition" />
               </button>
             );
           })}

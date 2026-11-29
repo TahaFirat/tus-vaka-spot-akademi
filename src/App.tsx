@@ -57,6 +57,7 @@ import { BeklenenSpotlarScreen } from './components/BeklenenSpotlarScreen';
 import { PaywallModal } from './components/PaywallModal';
 import { OnboardingModal } from './components/OnboardingModal';
 import { TusGuideModal } from './components/TusGuideModal';
+import { LiquidGlassTabBar } from './components/LiquidGlassTabBar';
 
 type MainTabId =
   | 'home'
@@ -612,7 +613,7 @@ export const App: React.FC = () => {
 
   return (
     <div
-      className={`min-h-screen w-full overflow-x-hidden flex flex-col transition-colors duration-200 ${
+      className={`min-h-screen w-full overflow-x-clip flex flex-col transition-colors duration-200 ${
         isLightMode
           ? 'bg-[#F6F8FC] text-slate-900'
           : 'bg-[#0A0E17] text-slate-100'
@@ -799,8 +800,14 @@ export const App: React.FC = () => {
         </div>
       </header>
 
-      {/* Ana İçerik Alanı (Alttaki Sabit Nav Bar İçin Geniş Güvenli Boşluk) */}
-      <main className="flex-1 max-w-4xl w-full mx-auto px-3.5 sm:px-5 pt-3 pb-24 lg:pb-10">
+      {/* Ana İçerik Alanı (Yüzer Cam Nav Bar İçin Geniş Güvenli Boşluk & Akıcı Dikey Kaydırma) */}
+      <main
+        className="flex-1 max-w-4xl w-full mx-auto px-3 sm:px-5 pt-2.5 sm:pt-3 pb-32 lg:pb-10"
+        style={{
+          paddingBottom:
+            'calc(7rem + max(var(--safe-bottom, 0px), env(safe-area-inset-bottom, 0px)))',
+        }}
+      >
         {!isOdakMode && isPro && proBannerVisible && (
           <div
             className={`rounded-2xl border px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs ${
@@ -975,71 +982,32 @@ export const App: React.FC = () => {
         </div>
       </main>
 
-      {/* Aşağıya Sabitli, Tam Genişlikli, Responsive Native iOS Alt Navigasyon Çubuğu (4 Temiz Sekme — Sıfır Tekrar!) */}
-      <nav
-        aria-label="Ana Navigasyon"
-        className={`lg:hidden fixed bottom-0 inset-x-0 z-30 border-t backdrop-blur-xl pb-safe transition-colors ${
-          isLightMode
-            ? 'bg-white/94 border-slate-200/90'
-            : 'bg-[#0C1220]/94 border-white/10'
-        }`}
-      >
-        <div className="max-w-md mx-auto grid grid-cols-4 h-[60px] px-2">
-          {isOdakMode
-            ? odakPrimaryTabs.map((tab) => {
-                const active = odakSubTab === tab.id;
-                return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    onClick={() => {
-                      triggerHaptic('selection');
-                      setOdakSubTab(tab.id);
-                    }}
-                    className={`flex flex-col items-center justify-center gap-1 transition active:scale-95 ${
-                      active
-                        ? 'text-blue-600 dark:text-blue-400 font-extrabold'
-                        : isLightMode
-                        ? 'text-slate-400 hover:text-slate-700 font-semibold'
-                        : 'text-slate-500 hover:text-slate-300 font-semibold'
-                    }`}
-                  >
-                    {tab.icon}
-                    <span className="text-[11px] leading-none">{tab.label}</span>
-                  </button>
-                );
-              })
-            : akademiPrimaryTabs.map((tab) => {
-                const active =
-                  tab.id === 'home' ? isDerslerActive : activeTab === tab.id;
-                return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    onClick={() => {
-                      triggerHaptic('selection');
-                      if (tab.id === 'beklenen') {
-                        handleNavigateTab('beklenen');
-                      } else {
-                        setActiveTab(tab.id);
-                      }
-                      window.scrollTo({ top: 0, behavior: 'smooth' });
-                    }}
-                    className={`flex flex-col items-center justify-center gap-1 transition active:scale-95 ${
-                      active
-                        ? 'text-blue-600 dark:text-blue-400 font-extrabold'
-                        : isLightMode
-                        ? 'text-slate-400 hover:text-slate-700 font-semibold'
-                        : 'text-slate-500 hover:text-slate-300 font-semibold'
-                    }`}
-                  >
-                    {tab.icon}
-                    <span className="text-[11px] leading-none">{tab.label}</span>
-                  </button>
-                );
-              })}
-        </div>
-      </nav>
+      {/* Şeffaf, Basılı Tutup Kaydırılabilir "Liquid Glass" Yüzer Alt Navigasyon Çubuğu */}
+      {isOdakMode ? (
+        <LiquidGlassTabBar
+          tabs={odakPrimaryTabs}
+          activeId={odakSubTab}
+          isLight={isLightMode}
+          onSelect={(tabId) => {
+            setOdakSubTab(tabId);
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          }}
+        />
+      ) : (
+        <LiquidGlassTabBar
+          tabs={akademiPrimaryTabs}
+          activeId={isDerslerActive ? 'home' : (activeTab as 'home' | 'beklenen' | 'deneme' | 'analiz')}
+          isLight={isLightMode}
+          onSelect={(tabId) => {
+            if (tabId === 'beklenen') {
+              handleNavigateTab('beklenen');
+            } else {
+              setActiveTab(tabId);
+            }
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          }}
+        />
+      )}
 
       {/* İlk Giriş Tanıtım & Kişiselleştirme Ekranı */}
       <OnboardingModal

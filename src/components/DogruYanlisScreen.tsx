@@ -795,7 +795,7 @@ const DogruYanlisScreenInner: React.FC<DogruYanlisScreenProps> = ({
           </div>
         </div>
       ) : (
-        <div className={`rounded-3xl border p-4 sm:p-5 space-y-4 ${cardBg}`}>
+        <div className={`rounded-2xl sm:rounded-3xl border p-3.5 sm:p-5 space-y-3 sm:space-y-4 ${cardBg}`}>
           {/* Clean 1-Line Context Header + Subtle Difficulty Tag */}
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-1.5 min-w-0">
@@ -827,7 +827,7 @@ const DogruYanlisScreenInner: React.FC<DogruYanlisScreenProps> = ({
 
           {/* Crisp Readable Statement Box */}
           <div
-            className={`rounded-2xl border p-4 sm:p-5 text-[15.5px] sm:text-[17px] font-semibold leading-[1.6] ${
+            className={`rounded-xl sm:rounded-2xl border p-3.5 sm:p-5 text-[15px] sm:text-[17px] font-semibold leading-[1.58] sm:leading-[1.6] break-words ${
               isLight
                 ? 'bg-slate-50/80 border-slate-200/80 text-slate-900'
                 : 'bg-white/[0.03] border-white/8 text-slate-100'
@@ -843,12 +843,12 @@ const DogruYanlisScreenInner: React.FC<DogruYanlisScreenProps> = ({
             ”
           </div>
 
-          {/* Large, Comfortable 56px DOĞRU / YANLIŞ Buttons */}
-          <div className="grid grid-cols-2 gap-3">
+          {/* Comfortable DOĞRU / YANLIŞ Buttons */}
+          <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
             <button
               type="button"
               onClick={() => handleAnswerSpot(true)}
-              className={`h-14 rounded-2xl font-extrabold text-sm sm:text-base flex items-center justify-center gap-2 border transition active:scale-[0.98] ${
+              className={`h-12 sm:h-14 rounded-xl sm:rounded-2xl font-extrabold text-sm sm:text-base flex items-center justify-center gap-2 border transition active:scale-[0.98] ${
                 currentAnswer
                   ? currentSpot.isTrue
                     ? 'bg-emerald-600 border-emerald-500 text-white'
@@ -867,7 +867,7 @@ const DogruYanlisScreenInner: React.FC<DogruYanlisScreenProps> = ({
             <button
               type="button"
               onClick={() => handleAnswerSpot(false)}
-              className={`h-14 rounded-2xl font-extrabold text-sm sm:text-base flex items-center justify-center gap-2 border transition active:scale-[0.98] ${
+              className={`h-12 sm:h-14 rounded-xl sm:rounded-2xl font-extrabold text-sm sm:text-base flex items-center justify-center gap-2 border transition active:scale-[0.98] ${
                 currentAnswer
                   ? !currentSpot.isTrue
                     ? 'bg-emerald-600 border-emerald-500 text-white'
@@ -884,8 +884,8 @@ const DogruYanlisScreenInner: React.FC<DogruYanlisScreenProps> = ({
             </button>
           </div>
 
-          {/* Large 48px Prev / Next Controls */}
-          <div className="grid grid-cols-2 gap-2.5 pt-1">
+          {/* Responsive Prev / Next Controls with Smooth Top Scroll */}
+          <div className="grid grid-cols-2 gap-2.5 pt-0.5">
             <button
               type="button"
               disabled={safeIndex === 0}
@@ -893,8 +893,9 @@ const DogruYanlisScreenInner: React.FC<DogruYanlisScreenProps> = ({
                 triggerHaptic('light');
                 setPinnedSpotId(null);
                 setCurrentIndex(Math.max(0, safeIndex - 1));
+                window.scrollTo({ top: 0, behavior: 'smooth' });
               }}
-              className={`h-12 rounded-2xl border text-sm font-extrabold inline-flex items-center justify-center gap-1.5 transition active:scale-[0.98] disabled:opacity-35 ${
+              className={`h-11 sm:h-12 rounded-xl sm:rounded-2xl border text-sm font-extrabold inline-flex items-center justify-center gap-1.5 transition active:scale-[0.98] disabled:opacity-35 ${
                 isLight
                   ? 'bg-slate-100 hover:bg-slate-200/80 border-slate-200 text-slate-700'
                   : 'bg-white/[0.06] hover:bg-white/10 border-white/10 text-slate-200'
@@ -917,6 +918,7 @@ const DogruYanlisScreenInner: React.FC<DogruYanlisScreenProps> = ({
 
                 if (wasPinnedAndAnswered) {
                   setCurrentIndex(safeIndex);
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
                   return;
                 }
 
@@ -928,6 +930,7 @@ const DogruYanlisScreenInner: React.FC<DogruYanlisScreenProps> = ({
                   return;
                 }
                 setCurrentIndex(Math.min(filteredSpots.length - 1, safeIndex + 1));
+                window.scrollTo({ top: 0, behavior: 'smooth' });
               }}
               disabled={
                 isPro &&
@@ -938,7 +941,7 @@ const DogruYanlisScreenInner: React.FC<DogruYanlisScreenProps> = ({
                     (basketFilter === 'wrong' && currentAnswer?.isCorrect))
                 )
               }
-              className="h-12 rounded-2xl bg-blue-600 hover:bg-blue-500 text-white text-sm font-extrabold inline-flex items-center justify-center gap-1.5 shadow-sm shadow-blue-600/20 transition active:scale-[0.98] disabled:opacity-40"
+              className="h-11 sm:h-12 rounded-xl sm:rounded-2xl bg-blue-600 hover:bg-blue-500 text-white text-sm font-extrabold inline-flex items-center justify-center gap-1.5 shadow-sm shadow-blue-600/20 transition active:scale-[0.98] disabled:opacity-40"
             >
               <span>Sonraki</span>
               <ChevronRight className="w-4.5 h-4.5" />

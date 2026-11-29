@@ -21,6 +21,7 @@ import {
   TusBranchId,
 } from '../data/tusMedicalRepository';
 import {
+  getNativePlatform,
   startNativeStudyLiveActivity,
   stopNativeStudyLiveActivity,
   triggerHaptic,
@@ -137,7 +138,9 @@ const ActiveTimerFace: React.FC<{
         {finished
           ? 'Etüt bloğu tamamlandı • Kaydet’e dokun'
           : timer.running
-          ? 'Kilit Ekranı Canlı Etkinliği aktif'
+          ? getNativePlatform() === 'android'
+            ? 'Etüt sayacı aktif'
+            : 'Kilit Ekranı Canlı Etkinliği aktif'
           : elapsed > 0
           ? `Duraklatıldı • ${formatDurationClock(elapsed)}`
           : isCountdown
@@ -906,15 +909,17 @@ export const OdakModuScreen: React.FC<OdakModuScreenProps> = React.memo(
               </div>
             </div>
 
-            <div className={`rounded-2xl border p-3.5 space-y-1.5 ${cardBg}`}>
-              <div className="flex items-center gap-1.5 text-xs font-extrabold">
-                <Smartphone className="w-4 h-4 text-teal-500" />
-                <span>iPhone Kilit Ekranı Widgetları</span>
+            {getNativePlatform() !== 'android' && (
+              <div className={`rounded-2xl border p-3.5 space-y-1.5 ${cardBg}`}>
+                <div className="flex items-center gap-1.5 text-xs font-extrabold">
+                  <Smartphone className="w-4 h-4 text-teal-500" />
+                  <span>iPhone Kilit Ekranı Widgetları</span>
+                </div>
+                <p className="text-[11px] text-slate-400 leading-relaxed">
+                  Kilit ekranına basılı tut → <strong>Özelleştir</strong> → <strong>TUS Akademi</strong> widgetını ekle. Etüdü başlattığında Canlı Etkinlik otomatik açılır.
+                </p>
               </div>
-              <p className="text-[11px] text-slate-400 leading-relaxed">
-                Kilit ekranına basılı tut → <strong>Özelleştir</strong> → <strong>TUS Akademi</strong> widgetını ekle. Etüdü başlattığında Canlı Etkinlik otomatik açılır.
-              </p>
-            </div>
+            )}
           </div>
         )}
       </div>

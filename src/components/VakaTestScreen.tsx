@@ -511,20 +511,15 @@ const VakaTestScreenInner: React.FC<VakaTestScreenProps> = ({
         </button>
 
         {/* Center: Clean Progress Counter */}
-        <div className="flex-1 min-w-0 flex flex-col justify-center gap-1 px-1">
+        <div className="flex-1 min-w-0 flex flex-col justify-center gap-1 px-0.5">
           <span
-            className={`text-[11px] font-extrabold tabular-nums text-right truncate ${
+            className={`text-[11px] font-extrabold tabular-nums text-right whitespace-nowrap ${
               isLight ? 'text-slate-500' : 'text-slate-400'
             }`}
           >
             {filteredQuestions.length > 0
               ? `${(safeIndex + 1).toLocaleString('tr-TR')} / ${filteredQuestions.length.toLocaleString('tr-TR')}`
               : '0 / 0'}
-            {!isPro && (
-              <span className="ml-1.5 text-amber-500">
-                • {Math.max(0, DAILY_FREE_VAKA_LIMIT - todayFreeUsed)} hak
-              </span>
-            )}
           </span>
           <div
             className={`h-1.5 w-full rounded-full overflow-hidden ${
@@ -895,7 +890,7 @@ const VakaTestScreenInner: React.FC<VakaTestScreenProps> = ({
           </div>
         </div>
       ) : (
-        <div className={`rounded-3xl border p-4 sm:p-5 space-y-4 ${cardBg}`}>
+        <div className={`rounded-2xl sm:rounded-3xl border p-3.5 sm:p-5 space-y-3 sm:space-y-4 ${cardBg}`}>
           {/* Clean 1-Line Context Header + Subtle Difficulty Tag */}
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-1.5 min-w-0">
@@ -946,7 +941,7 @@ const VakaTestScreenInner: React.FC<VakaTestScreenProps> = ({
           {/* Inline AMBOSS-Style Clinical Clue Strip (Only when tapped) */}
           {showClues && currentQuestion.clinicalClues.length > 0 && (
             <div
-              className={`rounded-2xl border px-3.5 py-2.5 flex flex-wrap items-center gap-1.5 ${
+              className={`rounded-2xl border px-3 py-2 flex flex-wrap items-center gap-1.5 ${
                 isLight
                   ? 'bg-amber-50/80 border-amber-200/80'
                   : 'bg-amber-500/10 border-amber-400/25'
@@ -969,7 +964,7 @@ const VakaTestScreenInner: React.FC<VakaTestScreenProps> = ({
 
           {/* Pure Readable Clinical Case Stem (Redundant [2025 TUS Konsept İkizi] Prefix Stripped) */}
           <div
-            className={`text-[15px] sm:text-[16px] leading-[1.62] font-medium ${
+            className={`text-[14.5px] sm:text-[16px] leading-[1.55] sm:leading-[1.62] font-medium ${
               isLight ? 'text-slate-900' : 'text-slate-100'
             }`}
           >
@@ -979,8 +974,8 @@ const VakaTestScreenInner: React.FC<VakaTestScreenProps> = ({
             )}
           </div>
 
-          {/* 5 Generous, Comfortable Tap Options (min-h 54px) */}
-          <div className="space-y-2">
+          {/* 5 Responsive, Comfortable Tap Options */}
+          <div className="space-y-1.5 sm:space-y-2">
             {currentQuestion.options.map((opt) => {
               const isEliminated = currentEliminated.includes(opt.letter);
               const isSelected = currentAnswer?.selected === opt.letter;
@@ -1029,17 +1024,17 @@ const VakaTestScreenInner: React.FC<VakaTestScreenProps> = ({
                       handleSelectOption(opt.letter);
                     }
                   }}
-                  className={`w-full min-h-[54px] rounded-2xl border px-3.5 py-3 flex items-center justify-between gap-3 transition active:scale-[0.99] cursor-pointer select-none ${containerStyle}`}
+                  className={`w-full min-h-[46px] sm:min-h-[52px] rounded-xl sm:rounded-2xl border px-3 py-2.5 sm:px-3.5 sm:py-3 flex items-center justify-between gap-2.5 sm:gap-3 transition active:scale-[0.99] cursor-pointer select-none ${containerStyle}`}
                 >
-                  <div className="flex items-center gap-3 min-w-0 flex-1">
+                  <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
                     <span
-                      className={`w-7 h-7 rounded-xl border text-xs font-extrabold flex items-center justify-center shrink-0 transition ${badgeStyle}`}
+                      className={`w-7 h-7 rounded-lg sm:rounded-xl border text-xs font-extrabold flex items-center justify-center shrink-0 transition ${badgeStyle}`}
                     >
                       {opt.letter}
                     </span>
 
                     <div
-                      className={`text-[14px] font-semibold leading-snug ${
+                      className={`text-[13.5px] sm:text-[14px] font-semibold leading-snug break-words ${
                         isEliminated && !hasAnswered ? 'line-through' : ''
                       }`}
                     >
@@ -1071,8 +1066,8 @@ const VakaTestScreenInner: React.FC<VakaTestScreenProps> = ({
             })}
           </div>
 
-          {/* Large, Comfortable 48px Prev / Next Controls */}
-          <div className="grid grid-cols-2 gap-2.5 pt-1">
+          {/* Comfortable Prev / Next Controls with Smooth Top Scroll */}
+          <div className="grid grid-cols-2 gap-2.5 pt-0.5">
             <button
               type="button"
               disabled={safeIndex === 0}
@@ -1082,8 +1077,9 @@ const VakaTestScreenInner: React.FC<VakaTestScreenProps> = ({
                 setCurrentIndex(Math.max(0, safeIndex - 1));
                 setShowClues(false);
                 setShowDiffDetails(false);
+                window.scrollTo({ top: 0, behavior: 'smooth' });
               }}
-              className={`h-12 rounded-2xl border text-sm font-extrabold inline-flex items-center justify-center gap-1.5 transition active:scale-[0.98] disabled:opacity-35 ${
+              className={`h-11 sm:h-12 rounded-xl sm:rounded-2xl border text-sm font-extrabold inline-flex items-center justify-center gap-1.5 transition active:scale-[0.98] disabled:opacity-35 ${
                 isLight
                   ? 'bg-slate-100 hover:bg-slate-200/80 border-slate-200 text-slate-700'
                   : 'bg-white/[0.06] hover:bg-white/10 border-white/10 text-slate-200'
@@ -1108,6 +1104,7 @@ const VakaTestScreenInner: React.FC<VakaTestScreenProps> = ({
                   setCurrentIndex(safeIndex);
                   setShowClues(false);
                   setShowDiffDetails(false);
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
                   return;
                 }
 
@@ -1124,6 +1121,7 @@ const VakaTestScreenInner: React.FC<VakaTestScreenProps> = ({
                 );
                 setShowClues(false);
                 setShowDiffDetails(false);
+                window.scrollTo({ top: 0, behavior: 'smooth' });
               }}
               disabled={
                 isPro &&
@@ -1135,10 +1133,10 @@ const VakaTestScreenInner: React.FC<VakaTestScreenProps> = ({
                     (basketFilter === 'bookmarked' && !isBookmarked))
                 )
               }
-              className="h-12 rounded-2xl bg-blue-600 hover:bg-blue-500 text-white text-sm font-extrabold inline-flex items-center justify-center gap-1.5 shadow-sm shadow-blue-600/20 transition active:scale-[0.98] disabled:opacity-40"
+              className="h-11 sm:h-12 rounded-xl sm:rounded-2xl bg-blue-600 hover:bg-blue-500 text-white text-sm font-extrabold inline-flex items-center justify-center gap-1.5 shadow-sm shadow-blue-600/20 transition active:scale-[0.98] disabled:opacity-40"
             >
               <span>Sonraki</span>
-              <ChevronRight className="w-3.5 h-3.5 shrink-0" />
+              <ChevronRight className="w-4 h-4 shrink-0" />
             </button>
           </div>
 

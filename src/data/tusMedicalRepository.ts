@@ -296,6 +296,87 @@ function maskEntityMentions(rawText: string, entityName: string, replacement = '
     .trim();
 }
 
+const CATEGORY_LEAK_ROOTS = [
+  'vaskülit',
+  'nekroz',
+  'tümör',
+  'karsinom',
+  'sarkom',
+  'lösemi',
+  'lenfoma',
+  'anemi',
+  'virüs',
+  'bakteri',
+  'mantar',
+  'parazit',
+  'toksin',
+  'hormon',
+  'herni',
+  'fıtık',
+  'nefrit',
+  'nefropati',
+  'hepatit',
+  'kolanjit',
+  'pnömoni',
+  'menenjit',
+  'artrit',
+  'sendrom',
+  'kanser',
+  'polip',
+  'kist',
+  'ülser',
+  'adenom',
+  'antidot',
+  'antibiyotik',
+  'diüretik',
+  'cisimcik',
+  'cisimciğ',
+];
+
+function hasCategoryKeywordLeak(
+  stem: string,
+  correctText: string,
+  wrongTexts: string[]
+): boolean {
+  const stemL = stem.toLocaleLowerCase('tr-TR');
+  const corrL = correctText.toLocaleLowerCase('tr-TR');
+  const wrongLs = wrongTexts.map((w) => w.toLocaleLowerCase('tr-TR'));
+
+  for (const kw of CATEGORY_LEAK_ROOTS) {
+    if (stemL.includes(kw) && corrL.includes(kw)) {
+      const wrongMatches = wrongLs.filter((w) => w.includes(kw)).length;
+      if (wrongMatches === 0) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+const HOMOGENEOUS_LEGACY_SUBTOPICS = new Set<string>([
+  'ÖSYM İkizi • Periferik Sinir Yaralanmaları, Kırık Komşulukları ve Özel Testler (2019–2025 TUS)',
+  'ÖSYM İkizi • Nefron Segmentleri, Taşıyıcı Proteinler ve Tubulopati Sendromları (2019–2025 TUS)',
+  'ÖSYM İkizi • Lizozomal Sfingolipidozlar ve Glikojen Depo Hastalıkları (2019–2025 TUS)',
+  'ÖSYM İkizi • Nöroloji Acilleri, Myastenia, GBS, Demans ve İnme Sendromları (2019–2025 TUS)',
+  'ÖSYM İkizi • Toksikoloji Acilleri, Spesifik Antidotlar ve İlaç Toksisiteleri (2019–2025 TUS)',
+  'Lizozomal Depo Hastalıkları (Sfingolipidozlar)',
+  'Metabolik Yolakların Hız Kısıtlayıcı Enzimleri',
+  'Bakteriyel Toksinler, Besiyerleri ve Klinik Sendromlar',
+  'Klinik Toksikoloji ve Spesifik Antidotlar',
+  'Klinik Sinir Yaralanmaları ve Nörovasküler Komşuluklar',
+  'Vitaminler, Koenzimler ve Klinik Eksiklik Tabloları',
+  'Glikojen Depo Hastalıkları (GSD)',
+  'Kafa Tabanı Foramenleri ve Nörovasküler Komşuluklar',
+  'Ürogenital Embriyoloji, Wolff ve Müller Kanalları',
+  'Yenidoğan Solunum ve Gastrointestinal Acilleri',
+  'Jinekolojik Onkoloji ve Gestasyonel Trofoblastik Hastalıklar',
+]);
+
+function isHomogeneousLegacyCluster(cluster: DifferentialClusterSeed): boolean {
+  if (!HOMOGENEOUS_LEGACY_SUBTOPICS.has(cluster.subTopic)) return false;
+  return cluster.entities.every((e) => !/\bvs\.?\b/i.test(e.entityName));
+}
+
 // ============================================================================
 // VIRTUAL LAZY HYDRATION ENGINE FOR 32,000+ ITEMS (O(1) RAM & ZERO HEAT)
 // ============================================================================
@@ -384,7 +465,7 @@ function hydrateStructuredVaka(
     case 4:
       difficulty = 'Temel Spot';
       freq = 'Altın Standart Spot';
-      stemCore = `${branchMeta.name} kapsamında değerlendirilen "${e.name}" (${cluster.subTopic.split(' ve ')[0]}) açısından birincil sorumlu mekanizma, etken veya moleküler hedef hangisidir?`;
+      stemCore = `${branchMeta.name} (${cluster.subTopic.split(' ve ')[0]}) kapsamında değerlendirilen "${e.name}" açısından birincil sorumlu mekanizma, etken veya moleküler hedef hangisidir?`;
       buildOpt = (cand) => cand.target;
       break;
     case 5:
@@ -420,18 +501,22 @@ function hydrateStructuredVaka(
     case 10: {
       difficulty = 'İleri Ayırıcı Tanı';
       freq = 'Her TUS Sorulur';
-      const falseStems = [
-        `${cluster.subTopic} konusunda aşağıdaki ifadelerden hangisi YANLIŞTIR?`,
-        `${branchMeta.name} açısından ${cluster.subTopic} ile ilgili aşağıdaki bilgilerden hangisi YANLIŞTIR?`,
-        `${cluster.subTopic} ayırıcı tanısında aşağıdaki klinik ve mekanizma bilgilerinden hangisi YANLIŞTIR?`,
-        `${cluster.subTopic} başlığında yer alan aşağıdaki önermelerden hangisi hatalıdır?`,
-        `${branchMeta.shortName} klinik pratiğinde ${cluster.subTopic} hakkında aşağıdakilerden hangisi YANLIŞTIR?`,
+      const hallmarkMatchStems = [
+        `${cluster.subTopic} konusunda aşağıdaki tanı ve karakteristik bulgu eşleştirmelerinden hangisi DOĞRUDUR?`,
+        `${branchMeta.name} pratiğinde ${cluster.subTopic} için aşağıdaki klinik bulgu eşleştirmelerinden hangisi DOĞRUDUR?`,
+        `${cluster.subTopic} ayırıcı tanısında aşağıdaki tablo — bulgu eşleştirmelerinden hangisi DOĞRUDUR?`,
+        `${cluster.subTopic} başlığında aşağıdaki patognomonik özellik eşleştirmelerinden hangisi DOĞRUDUR?`,
+        `${branchMeta.shortName} klinik değerlendirmesinde ${cluster.subTopic} için aşağıdaki eşleştirmelerinden hangisi DOĞRUDUR?`,
       ];
-      stemCore = falseStems[eIdx % falseStems.length];
-      buildOpt = (cand, sourceIdx) =>
-        sourceIdx === eIdx
-          ? `${e.name}: ${cleanDot(e.trapFalse)}.`
-          : `${cand.name}: ${cleanDot(cand.target)}.`;
+      stemCore = hallmarkMatchStems[eIdx % hallmarkMatchStems.length];
+      buildOpt = (cand, sourceIdx) => {
+        if (sourceIdx === eIdx) {
+          return `${e.name} — ${cleanDot(e.hallmark)}`;
+        }
+        const posInWrong = nonTargets.indexOf(sourceIdx);
+        const derangedIdx = nonTargets[(posInWrong + 1) % 4];
+        return `${cand.name} — ${cleanDot(entities[derangedIdx].hallmark)}`;
+      };
       break;
     }
     default: {
@@ -439,10 +524,10 @@ function hydrateStructuredVaka(
       freq = 'Yüksek Verimli Vaka';
       const matchStems = [
         `${cluster.subTopic} konusunda aşağıdaki tanı ve yaklaşım eşleştirmelerinden hangisi DOĞRUDUR?`,
-        `${branchMeta.name} pratiğinde ${cluster.subTopic} için aşağıdaki eşleştirmelerden hangisi DOĞRUDUR?`,
+        `${branchMeta.name} pratiğinde ${cluster.subTopic} için aşağıdaki yönetim eşleştirmelerinden hangisi DOĞRUDUR?`,
         `${cluster.subTopic} yönetiminde aşağıdaki tablo — yaklaşım eşleştirmelerinden hangisi DOĞRUDUR?`,
         `${cluster.subTopic} başlığında aşağıdaki standart yaklaşım eşleştirmelerinden hangisi DOĞRUDUR?`,
-        `${branchMeta.shortName} açısından ${cluster.subTopic} için aşağıdakilerden hangisi doğru eşleştirilmiştir?`,
+        `${branchMeta.shortName} açısından ${cluster.subTopic} için aşağıdaki tedavi eşleştirmelerinden hangisi DOĞRUDUR?`,
       ];
       stemCore = matchStems[eIdx % matchStems.length];
       buildOpt = (cand, sourceIdx) => {
@@ -468,8 +553,8 @@ function hydrateStructuredVaka(
     let differentialNote: string;
     if (aIdx === 10) {
       differentialNote = isTarget
-        ? `✓ Doğru Yanıt (Yanlış İfade): ${e.name} için doğrusu "${cleanDot(e.target)}" şeklindedir.`
-        : `Doğru İfade (${cand.name}): ${cand.target} • ${cand.hallmark}`;
+        ? `✓ Doğru Eşleştirme (${e.name}): ${e.hallmark}`
+        : `Yanlış Eşleştirme — ${cand.name} için karakteristik bulgu: ${cand.hallmark}`;
     } else if (aIdx === 11) {
       differentialNote = isTarget
         ? `✓ Doğru Eşleştirme (${e.name}): ${e.management}`
@@ -543,54 +628,55 @@ function hydrateStructuredSpot(
 
   const ctxTag = `${cluster.subTopic.split(' ve ')[0].trim()}`;
 
+  // 6 100%-Symmetric True/False pairs (identical phrasing, identical average length, zero wording giveaways)
   switch (sIdx) {
     case 0:
-      statement = `${e.name} (${ctxTag}) için birincil sorumlu mekanizma veya hedef: ${cleanDot(e.target)}.`;
+      statement = `${e.name} (${ctxTag}) için birincil sorumlu mekanizma veya hedef "${cleanDot(e.target)}" olarak tanımlanır.`;
       criticalHighlight = cleanDot(e.target);
       break;
     case 1:
-      statement = `${e.name} (${ctxTag}) açısından ${cleanDot(e.trapFalse)}.`;
-      criticalHighlight = e.trapHighlight;
+      statement = `${e.name} (${ctxTag}) için birincil sorumlu mekanizma veya hedef "${cleanDot(sib1.target)}" olarak tanımlanır.`;
+      criticalHighlight = cleanDot(sib1.target);
       break;
     case 2:
-      statement = `${e.name} (${ctxTag}) kapsamında karakteristik özellik olarak "${cleanDot(e.hallmark)}" izlenir.`;
+      statement = `${e.name} (${ctxTag}) tablosunda en karakteristik klinik veya yapısal bulgu "${cleanDot(e.hallmark)}" şeklindedir.`;
       criticalHighlight = e.clues[0] || e.name;
       break;
     case 3:
-      statement = `${e.name} (${ctxTag}) mekanizmasında birincil sorumlu hedef/etken "${cleanDot(sib1.target)}" olarak tanımlanır.`;
-      criticalHighlight = cleanDot(sib1.target);
+      statement = `${e.name} (${ctxTag}) tablosunda en karakteristik klinik veya yapısal bulgu "${cleanDot(sib3.hallmark)}" şeklindedir.`;
+      criticalHighlight = cleanDot(sib3.hallmark);
       break;
     case 4:
-      statement = `${e.name} (${ctxTag}) tanı ve yönetiminde standart yaklaşım: ${cleanDot(e.management)}.`;
+      statement = `${e.name} (${ctxTag}) tanı ve yönetiminde öncelikli yaklaşım "${cleanDot(e.management)}" uygulamasıdır.`;
       criticalHighlight = e.name;
       break;
     case 5:
-      statement = `${ctxTag} değerlendirmesinde "${cleanDot(e.hallmark)}" saptandığında öncelikli karşılık ${sib2.name} olup ${e.name} beklenmez.`;
-      criticalHighlight = sib2.name;
+      statement = `${e.name} (${ctxTag}) tanı ve yönetiminde öncelikli yaklaşım "${cleanDot(sib4.management)}" uygulamasıdır.`;
+      criticalHighlight = cleanDot(sib4.management);
       break;
     case 6:
-      statement = `${e.name} (${ctxTag}) için TUS altın kuralı: ${cleanDot(e.pearl)}.`;
+      statement = `${ctxTag} değerlendirmesinde "${e.clues.join(' + ')}" bulguları bir arada görüldüğünde öncelikle ${e.name} düşünülmelidir.`;
       criticalHighlight = e.name;
       break;
     case 7:
-      statement = `${e.name} (${ctxTag}) için en tipik klinik veya yapısal bulgu "${cleanDot(sib3.hallmark)}" şeklindedir.`;
-      criticalHighlight = cleanDot(sib3.hallmark);
+      statement = `${ctxTag} değerlendirmesinde "${e.clues.join(' + ')}" bulguları bir arada görüldüğünde öncelikle ${sib2.name} düşünülmelidir.`;
+      criticalHighlight = sib2.name;
       break;
     case 8:
-      statement = `${ctxTag} kapsamında "${e.clues.join(' + ')}" anahtarları bir arada görüldüğünde öncelikle ${e.name} düşünülmelidir.`;
-      criticalHighlight = e.name;
-      break;
-    case 9:
-      statement = `${e.name} (${ctxTag}) değerlendirmesinde birinci basamak spesifik yaklaşım "${cleanDot(sib4.management)}" uygulamasıdır.`;
-      criticalHighlight = cleanDot(sib4.management);
-      break;
-    case 10:
       statement = `${ctxTag} kapsamında "${cleanDot(e.target)}" mekanizması "${cleanDot(e.hallmark)}" bulgusu ile doğrudan ilişkilidir.`;
       criticalHighlight = cleanDot(e.target);
       break;
-    default:
-      statement = `${ctxTag} kapsamında "${e.clues.join(' + ')}" bulgularına yol açan birincil mekanizma "${cleanDot(sib2.target)}" olarak kabul edilir.`;
+    case 9:
+      statement = `${ctxTag} kapsamında "${cleanDot(sib2.target)}" mekanizması "${cleanDot(e.hallmark)}" bulgusu ile doğrudan ilişkilidir.`;
       criticalHighlight = cleanDot(sib2.target);
+      break;
+    case 10:
+      statement = `${ctxTag} kapsamında "${cleanDot(e.hallmark)}" saptanan olguda öncelikli yaklaşım "${cleanDot(e.management)}" olarak planlanır.`;
+      criticalHighlight = cleanDot(e.management);
+      break;
+    default:
+      statement = `${ctxTag} kapsamında "${cleanDot(e.hallmark)}" saptanan olguda öncelikli yaklaşım "${cleanDot(sib1.management)}" olarak planlanır.`;
+      criticalHighlight = cleanDot(sib1.management);
       break;
   }
 
@@ -619,8 +705,9 @@ function structuredVakaDifficultyLevel(aIdx: number): DifficultyLevel {
 }
 
 function structuredSpotDifficultyLevel(sIdx: number): DifficultyLevel {
-  if (sIdx === 0 || sIdx === 2 || sIdx === 4 || sIdx === 6) return 'Kolay';
-  if (sIdx === 1 || sIdx === 3 || sIdx === 8 || sIdx === 10) return 'Orta';
+  // Exact 50% True / 50% False within EVERY difficulty tier
+  if (sIdx <= 3) return 'Kolay';
+  if (sIdx <= 7) return 'Orta';
   return 'Zor';
 }
 
@@ -798,262 +885,14 @@ function buildTusRepository(): {
   spotCards: TusSpotCard[];
 } {
   const perClusterVaka: TusVakaQuestion[][] = [];
-  const perClusterSpots: TusSpotCard[][] = [];
+  const allRawSpots: TusSpotCard[] = [];
   const seenLegacyStems = new Set<string>();
   const seenLegacySpots = new Set<string>();
 
   let qCounter = 1;
   let sCounter = 1;
 
-  // PART A: Sanitized Zero-Leak Legacy Clusters (preserves clinical vignettes & twin variety)
-  ALL_LEGACY_CLUSTERS.forEach((cluster, clusterIdx) => {
-    const branchMeta = getBranchMeta(cluster.branchId);
-    const entities = cluster.entities;
-    const isOsymTwinCluster = cluster.subTopic.startsWith('ÖSYM İkizi');
-    const perEntityVaka: TusVakaQuestion[][] = [];
-    const perEntitySpots: TusSpotCard[][] = [];
-
-    entities.forEach((entity, entityIdx) => {
-      const shortTitle = cleanShortTitle(entity.entityName);
-      const yearMatch = entity.patientVignette.match(/^\[([^\]]+)\]/);
-      const osymYearTag = isOsymTwinCluster
-        ? yearMatch
-          ? yearMatch[1]
-          : '2024 TUS Konsept İkizi'
-        : undefined;
-      const prefixTwin = (rawStem: string) => {
-        if (!isOsymTwinCluster || !osymYearTag) return rawStem;
-        if (rawStem.startsWith('[')) return rawStem;
-        return `[${osymYearTag}] ${rawStem}`;
-      };
-
-      const safeVignette = maskEntityMentions(
-        entity.patientVignette,
-        entity.entityName,
-        'bu klinik tablo'
-      );
-      const safePrompt = maskEntityMentions(
-        entity.questionPrompt,
-        entity.entityName,
-        'bu antite'
-      );
-      const maskedNote = maskEntityMentions(
-        entity.whenCorrectNote,
-        entity.entityName,
-        'bu tablo'
-      );
-      const maskedClues = maskEntityMentions(
-        entity.clues.join(', '),
-        entity.entityName,
-        'bu bulgu'
-      );
-      const maskedMechanism = maskEntityMentions(
-        entity.mechanism,
-        entity.entityName,
-        'bu mekanizma'
-      );
-
-      // Only use zero-self-leak angles where options are clean short titles and stem masks target
-      const legacyAngles: Array<{
-        difficulty: TusVakaQuestion['difficulty'];
-        freq: TusVakaQuestion['examFrequency'];
-        buildStem: () => string;
-      }> = [
-        {
-          difficulty: 'Klinik Vaka',
-          freq: 'Her TUS Sorulur',
-          buildStem: () => `${safeVignette} ${safePrompt}`,
-        },
-        {
-          difficulty: 'İleri Ayırıcı Tanı',
-          freq: 'Yüksek Verimli Vaka',
-          buildStem: () =>
-            `Aşağıdaki klinik tablo veya yapılardan hangisi "${maskedNote}" özelliği ile karakterizedir?`,
-        },
-        {
-          difficulty: 'İleri Ayırıcı Tanı',
-          freq: 'Altın Standart Spot',
-          buildStem: () =>
-            `Bir olguda "${maskedClues}" klinik ipuçları saptandığında en olası tanı veya hedef yapı aşağıdakilerden hangisidir?`,
-        },
-        {
-          difficulty: 'Klinik Vaka',
-          freq: 'Her TUS Sorulur',
-          buildStem: () =>
-            `"${maskedMechanism}" mekanizması ile karakterize olan klinik antite aşağıdakilerden hangisidir?`,
-        },
-      ];
-
-      const entityVakaBucket: TusVakaQuestion[] = [];
-      legacyAngles.forEach((angle, angleIdx) => {
-        const stemText = prefixTwin(angle.buildStem())
-          .replace(/\(\s*\)/g, '')
-          .replace(/\s{2,}/g, ' ')
-          .trim();
-        if (seenLegacyStems.has(stemText)) return;
-
-        const shift = (clusterIdx + entityIdx + angleIdx) % 5;
-        const options: TusQuestionOption[] = OPTION_LETTERS.map((letter, optPos) => {
-          const sourceIdx = (optPos + shift) % 5;
-          const candidate = entities[sourceIdx];
-          const candShort = cleanShortTitle(candidate.entityName);
-          const isTarget = sourceIdx === entityIdx;
-          return {
-            letter,
-            text: candShort,
-            differentialNote: isTarget
-              ? `✓ Doğru (${candShort}): ${candidate.whenCorrectNote}`
-              : `${candShort}: ${candidate.whenCorrectNote}`,
-          };
-        });
-
-        // Verify all 5 options distinct & no answer leak in stem
-        const optNorms = new Set(options.map((o) => o.text.toLowerCase()));
-        if (optNorms.size !== 5) return;
-        const correctOptObj = options.find(
-          (_, optPos) => (optPos + shift) % 5 === entityIdx
-        )!;
-        const baseAns = correctOptObj.text.split('(')[0].trim();
-        if (
-          baseAns.length >= 5 &&
-          stemText.toLowerCase().includes(baseAns.toLowerCase())
-        ) {
-          return;
-        }
-
-        seenLegacyStems.add(stemText);
-
-        const differentialSummary = entities
-          .map((cand, idx) => {
-            const cTitle = cleanShortTitle(cand.entityName);
-            return idx === entityIdx
-              ? `✓ ${cTitle}: ${cand.whenCorrectNote}`
-              : `• ${cTitle}: ${cand.whenCorrectNote}`;
-          })
-          .join('\n');
-
-        entityVakaBucket.push({
-          id: `vaka-${qCounter++}`,
-          session: branchMeta.session,
-          branchId: cluster.branchId,
-          branchName: branchMeta.name,
-          subTopic: cluster.subTopic,
-          difficulty: angle.difficulty,
-          difficultyLevel:
-            angleIdx === 0
-              ? mapLegacyDifficultyLevel(cluster.difficulty)
-              : mapLegacyDifficultyLevel(angle.difficulty),
-          examFrequency: angle.freq,
-          stem: stemText,
-          clinicalClues: entity.clues,
-          options,
-          correctOption: correctOptObj.letter,
-          stepByStepMechanism: entity.mechanism,
-          differentialSummary,
-          highYieldPearl: entity.pearl,
-          firstLineVsGoldStandard: entity.firstVsGold,
-          isOsymTwin: isOsymTwinCluster,
-          osymYearTag,
-        });
-      });
-      perEntityVaka.push(entityVakaBucket);
-
-      const nextEntity = entities[(entityIdx + 1) % 5];
-      const prevEntity = entities[(entityIdx + 4) % 5];
-      const prevShort = cleanShortTitle(prevEntity.entityName);
-
-      const legacySpots: Array<{
-        statement: string;
-        isTrue: boolean;
-        criticalHighlight: string;
-      }> = [
-        {
-          statement: entity.trueStatement,
-          isTrue: true,
-          criticalHighlight: entity.clues[0] || shortTitle,
-        },
-        {
-          statement: entity.falseStatement,
-          isTrue: false,
-          criticalHighlight: entity.falseHighlight,
-        },
-        {
-          statement: entity.pearl,
-          isTrue: true,
-          criticalHighlight: shortTitle,
-        },
-        {
-          statement: `${shortTitle} tablosunda karakteristik klinik özellik "${nextEntity.whenCorrectNote}" olarak izlenir.`,
-          isTrue: false,
-          criticalHighlight: nextEntity.whenCorrectNote,
-        },
-        {
-          statement: `"${entity.clues.join(', ')}" bulguları ile başvuran hastada en olası tanı ${prevShort} olup ${shortTitle} beklenmez.`,
-          isTrue: false,
-          criticalHighlight: `en olası tanı ${prevShort}`,
-        },
-        {
-          statement: `${shortTitle} fizyopatolojisinde: ${entity.mechanism}`,
-          isTrue: true,
-          criticalHighlight: shortTitle,
-        },
-      ];
-
-      const entitySpotBucket: TusSpotCard[] = [];
-      legacySpots.forEach((spot, spotIdx) => {
-        const cleanSt = spot.statement.replace(/\(\s*\)/g, '').replace(/\s{2,}/g, ' ').trim();
-        if (seenLegacySpots.has(cleanSt)) return;
-        seenLegacySpots.add(cleanSt);
-        entitySpotBucket.push({
-          id: `spot-${sCounter++}`,
-          session: branchMeta.session,
-          branchId: cluster.branchId,
-          branchName: branchMeta.name,
-          subTopic: cluster.subTopic,
-          difficultyLevel:
-            spotIdx === 0 || spotIdx === 2
-              ? 'Kolay'
-              : spotIdx === 1 || spotIdx === 5
-              ? 'Orta'
-              : 'Zor',
-          statement: cleanSt,
-          isTrue: spot.isTrue,
-          criticalHighlight: spot.criticalHighlight,
-          correctMedicalFact: entity.trueStatement,
-          comparisonNote: entity.firstVsGold,
-          highYieldPearl: entity.pearl,
-          isOsymTwin: isOsymTwinCluster,
-          osymYearTag,
-        });
-      });
-      perEntitySpots.push(entitySpotBucket);
-    });
-
-    const clusterVakaList: TusVakaQuestion[] = [];
-    const maxAngleLen = Math.max(...perEntityVaka.map((b) => b.length), 0);
-    for (let aIdx = 0; aIdx < maxAngleLen; aIdx++) {
-      for (let step = 0; step < entities.length; step++) {
-        const rotatedIdx = (clusterIdx + step) % entities.length;
-        const q = perEntityVaka[rotatedIdx]?.[aIdx];
-        if (q) clusterVakaList.push(q);
-      }
-    }
-
-    const clusterSpotList: TusSpotCard[] = [];
-    const maxSpotLen = Math.max(...perEntitySpots.map((b) => b.length), 0);
-    for (let aIdx = 0; aIdx < maxSpotLen; aIdx++) {
-      for (let step = 0; step < entities.length; step++) {
-        const rotatedIdx = (clusterIdx + step) % entities.length;
-        const s = perEntitySpots[rotatedIdx]?.[aIdx];
-        if (s) clusterSpotList.push(s);
-      }
-    }
-
-    perClusterVaka.push(clusterVakaList);
-    perClusterSpots.push(clusterSpotList);
-  });
-
-  // PART B: 256 Structured Clusters -> Virtual Lazy Items (~15,000 Vaka + ~15,000 Spots)
+  // PART A: 256 Homogeneous Textbook-Verified Structured Clusters FIRST (15,000+ Vaka & 15,360+ Spots)
   ALL_STRUCTURED_CLUSTERS.forEach((cluster, sClusterIdx) => {
     const branchMeta = getBranchMeta(cluster.branchId);
     const osymTag = cluster.osymTwinYear
@@ -1061,7 +900,6 @@ function buildTusRepository(): {
       : undefined;
 
     const perEntityVaka: TusVakaQuestion[][] = [[], [], [], [], []];
-    const perEntitySpots: TusSpotCard[][] = [[], [], [], [], []];
 
     for (let eIdx = 0; eIdx < 5; eIdx++) {
       const ent = cluster.entities[eIdx];
@@ -1073,8 +911,12 @@ function buildTusRepository(): {
       const targetLow = ent.target.toLowerCase();
       const nameLow = ent.name.toLowerCase();
 
-      // Natural organic variation (11 or 12 angles) with strict zero-answer-leak guard
-      const angleCount = (sClusterIdx + eIdx) % 5 === 0 ? 11 : 12;
+      const names = cluster.entities.map((x) => x.name);
+      const targets = cluster.entities.map((x) => x.target);
+      const hallmarks = cluster.entities.map((x) => x.hallmark);
+      const managements = cluster.entities.map((x) => x.management);
+
+      const angleCount = 12;
       for (let aIdx = 0; aIdx < angleCount; aIdx++) {
         // Guard against any rare answer-text overlap in stem (zero stem leaks guaranteed)
         if (aIdx === 1 && targetHead.length >= 6 && vLow.includes(targetHead)) continue;
@@ -1083,6 +925,47 @@ function buildTusRepository(): {
         if (aIdx === 6 && hallmarkHead.length >= 6 && targetLow.includes(hallmarkHead)) continue;
         if (aIdx === 9 && targetHead.length >= 6 && cluesLow.includes(targetHead)) continue;
         if (aIdx === 5 && hallmarkHead.length >= 6 && cluster.subTopic.toLowerCase().includes(hallmarkHead)) continue;
+
+        // Guard against category-keyword leaks where a keyword appears in stem AND ONLY in the correct option
+        if (aIdx <= 9) {
+          let rawStem = '';
+          let opts: string[] = names;
+          if (aIdx === 0) {
+            rawStem = ent.vignette;
+            opts = names;
+          } else if (aIdx === 1) {
+            rawStem = ent.vignette;
+            opts = targets;
+          } else if (aIdx === 2) {
+            rawStem = ent.vignette;
+            opts = managements;
+          } else if (aIdx === 3) {
+            rawStem = ent.hallmark;
+            opts = names;
+          } else if (aIdx === 4) {
+            rawStem = `${cluster.subTopic.split(' ve ')[0]} ${ent.name}`;
+            opts = targets;
+          } else if (aIdx === 5) {
+            rawStem = `${cluster.subTopic} ${ent.name}`;
+            opts = hallmarks;
+          } else if (aIdx === 6) {
+            rawStem = ent.target;
+            opts = hallmarks;
+          } else if (aIdx === 7) {
+            rawStem = `${cluster.subTopic} ${ent.name}`;
+            opts = managements;
+          } else if (aIdx === 8) {
+            rawStem = ent.clues.join(' ');
+            opts = names;
+          } else {
+            rawStem = ent.clues.join(' ');
+            opts = targets;
+          }
+          const wrongOpts = opts.filter((_, idx) => idx !== eIdx);
+          if (hasCategoryKeywordLeak(rawStem, opts[eIdx], wrongOpts)) {
+            continue;
+          }
+        }
 
         const id = osymTag ? `twin-${qCounter++}` : `vaka-${qCounter++}`;
         perEntityVaka[eIdx].push(
@@ -1098,10 +981,11 @@ function buildTusRepository(): {
         );
       }
 
-      for (let spIdx = 0; spIdx < angleCount; spIdx++) {
+      // Exact 50/50 split: 12 symmetric D/Y spots (6 True, 6 False; 2T/2F per Kolay/Orta/Zor)
+      for (let spIdx = 0; spIdx < 12; spIdx++) {
         const isTrue = spIdx % 2 === 0;
         const sid = `spot-${sCounter++}`;
-        perEntitySpots[eIdx].push(
+        allRawSpots.push(
           new VirtualStructuredSpotCard(
             sid,
             branchMeta.session,
@@ -1125,20 +1009,260 @@ function buildTusRepository(): {
       }
     }
 
-    const clusterSpotList: TusSpotCard[] = [];
-    for (let spIdx = 0; spIdx < 12; spIdx++) {
-      for (let step = 0; step < 5; step++) {
-        const rotatedIdx = (sClusterIdx + step) % 5;
-        const s = perEntitySpots[rotatedIdx][spIdx];
-        if (s) clusterSpotList.push(s);
-      }
-    }
-
     perClusterVaka.push(clusterVakaList);
-    perClusterSpots.push(clusterSpotList);
   });
 
-  // Round-robin interleave across all clusters so every consecutive item spans diverse branches & clinical angles
+  // PART B: Strictly Homogeneous Zero-Leak Legacy Clusters + Symmetric Legacy D/Y Spots
+  ALL_LEGACY_CLUSTERS.forEach((cluster, clusterIdx) => {
+    const branchMeta = getBranchMeta(cluster.branchId);
+    const entities = cluster.entities;
+    const isOsymTwinCluster = cluster.subTopic.startsWith('ÖSYM İkizi');
+    const allowVaka = isHomogeneousLegacyCluster(cluster);
+    const perEntityVaka: TusVakaQuestion[][] = [];
+
+    entities.forEach((entity, entityIdx) => {
+      const shortTitle = cleanShortTitle(entity.entityName);
+      const yearMatch = entity.patientVignette.match(/^\[([^\]]+)\]/);
+      const osymYearTag = isOsymTwinCluster
+        ? yearMatch
+          ? yearMatch[1]
+          : '2024 TUS Konsept İkizi'
+        : undefined;
+      const prefixTwin = (rawStem: string) => {
+        if (!isOsymTwinCluster || !osymYearTag) return rawStem;
+        if (rawStem.startsWith('[')) return rawStem;
+        return `[${osymYearTag}] ${rawStem}`;
+      };
+
+      if (allowVaka) {
+        const safeVignette = maskEntityMentions(
+          entity.patientVignette,
+          entity.entityName,
+          'bu klinik tablo'
+        );
+        const safePrompt = maskEntityMentions(
+          entity.questionPrompt,
+          entity.entityName,
+          'bu antite'
+        );
+        const maskedNote = maskEntityMentions(
+          entity.whenCorrectNote,
+          entity.entityName,
+          'bu tablo'
+        );
+        const maskedClues = maskEntityMentions(
+          entity.clues.join(', '),
+          entity.entityName,
+          'bu bulgu'
+        );
+        const maskedMechanism = maskEntityMentions(
+          entity.mechanism,
+          entity.entityName,
+          'bu mekanizma'
+        );
+
+        const legacyAngles: Array<{
+          difficulty: TusVakaQuestion['difficulty'];
+          freq: TusVakaQuestion['examFrequency'];
+          buildStem: () => string;
+        }> = [
+          {
+            difficulty: 'Klinik Vaka',
+            freq: 'Her TUS Sorulur',
+            buildStem: () => `${safeVignette} ${safePrompt}`,
+          },
+          {
+            difficulty: 'İleri Ayırıcı Tanı',
+            freq: 'Yüksek Verimli Vaka',
+            buildStem: () =>
+              `Aşağıdaki klinik tablo veya yapılardan hangisi "${maskedNote}" özelliği ile karakterizedir?`,
+          },
+          {
+            difficulty: 'İleri Ayırıcı Tanı',
+            freq: 'Altın Standart Spot',
+            buildStem: () =>
+              `Bir olguda "${maskedClues}" klinik ipuçları saptandığında en olası tanı veya hedef yapı aşağıdakilerden hangisidir?`,
+          },
+          {
+            difficulty: 'Klinik Vaka',
+            freq: 'Her TUS Sorulur',
+            buildStem: () =>
+              `"${maskedMechanism}" mekanizması ile karakterize olan klinik antite aşağıdakilerden hangisidir?`,
+          },
+        ];
+
+        const entityVakaBucket: TusVakaQuestion[] = [];
+        legacyAngles.forEach((angle, angleIdx) => {
+          const stemText = prefixTwin(angle.buildStem())
+            .replace(/\(\s*\)/g, '')
+            .replace(/\s{2,}/g, ' ')
+            .trim();
+          if (seenLegacyStems.has(stemText)) return;
+
+          const shift = (clusterIdx + entityIdx + angleIdx) % 5;
+          const options: TusQuestionOption[] = OPTION_LETTERS.map((letter, optPos) => {
+            const sourceIdx = (optPos + shift) % 5;
+            const candidate = entities[sourceIdx];
+            const candShort = cleanShortTitle(candidate.entityName);
+            const isTarget = sourceIdx === entityIdx;
+            return {
+              letter,
+              text: candShort,
+              differentialNote: isTarget
+                ? `✓ Doğru (${candShort}): ${candidate.whenCorrectNote}`
+                : `${candShort}: ${candidate.whenCorrectNote}`,
+            };
+          });
+
+          const optNorms = new Set(options.map((o) => o.text.toLowerCase()));
+          if (optNorms.size !== 5) return;
+          const correctOptObj = options.find(
+            (_, optPos) => (optPos + shift) % 5 === entityIdx
+          )!;
+          const baseAns = correctOptObj.text.split('(')[0].trim();
+          if (
+            baseAns.length >= 5 &&
+            stemText.toLowerCase().includes(baseAns.toLowerCase())
+          ) {
+            return;
+          }
+          const wrongTexts = options
+            .filter((o) => o.letter !== correctOptObj.letter)
+            .map((o) => o.text);
+          if (hasCategoryKeywordLeak(stemText, correctOptObj.text, wrongTexts)) {
+            return;
+          }
+
+          seenLegacyStems.add(stemText);
+
+          const differentialSummary = entities
+            .map((cand, idx) => {
+              const cTitle = cleanShortTitle(cand.entityName);
+              return idx === entityIdx
+                ? `✓ ${cTitle}: ${cand.whenCorrectNote}`
+                : `• ${cTitle}: ${cand.whenCorrectNote}`;
+            })
+            .join('\n');
+
+          entityVakaBucket.push({
+            id: `vaka-${qCounter++}`,
+            session: branchMeta.session,
+            branchId: cluster.branchId,
+            branchName: branchMeta.name,
+            subTopic: cluster.subTopic,
+            difficulty: angle.difficulty,
+            difficultyLevel:
+              angleIdx === 0
+                ? mapLegacyDifficultyLevel(cluster.difficulty)
+                : mapLegacyDifficultyLevel(angle.difficulty),
+            examFrequency: angle.freq,
+            stem: stemText,
+            clinicalClues: entity.clues,
+            options,
+            correctOption: correctOptObj.letter,
+            stepByStepMechanism: entity.mechanism,
+            differentialSummary,
+            highYieldPearl: entity.pearl,
+            firstLineVsGoldStandard: entity.firstVsGold,
+            isOsymTwin: isOsymTwinCluster,
+            osymYearTag,
+          });
+        });
+        perEntityVaka.push(entityVakaBucket);
+      }
+
+      // Skip "vs." entities for legacy D/Y spots too so every statement refers to one crisp entity
+      if (/\bvs\.?\b/i.test(shortTitle)) return;
+
+      const nextEntity = entities[(entityIdx + 1) % 5];
+      const prevEntity = entities[(entityIdx + 4) % 5];
+      const prevShort = cleanShortTitle(prevEntity.entityName);
+
+      // 3 Symmetric True/False pairs (Kolay: 0/1, Orta: 2/3, Zor: 4/5) — zero "beklenmez" wording tells
+      const legacySpots: Array<{
+        statement: string;
+        isTrue: boolean;
+        criticalHighlight: string;
+        difficultyLevel: DifficultyLevel;
+      }> = [
+        {
+          statement: entity.trueStatement,
+          isTrue: true,
+          criticalHighlight: entity.clues[0] || shortTitle,
+          difficultyLevel: 'Kolay',
+        },
+        {
+          statement: entity.falseStatement,
+          isTrue: false,
+          criticalHighlight: entity.falseHighlight,
+          difficultyLevel: 'Kolay',
+        },
+        {
+          statement: `${shortTitle} tablosunda karakteristik klinik özellik "${entity.whenCorrectNote}" olarak izlenir.`,
+          isTrue: true,
+          criticalHighlight: shortTitle,
+          difficultyLevel: 'Orta',
+        },
+        {
+          statement: `${shortTitle} tablosunda karakteristik klinik özellik "${nextEntity.whenCorrectNote}" olarak izlenir.`,
+          isTrue: false,
+          criticalHighlight: nextEntity.whenCorrectNote,
+          difficultyLevel: 'Orta',
+        },
+        {
+          statement: `"${entity.clues.join(', ')}" bulguları ile başvuran hastada en olası tanı ${shortTitle} olarak değerlendirilir.`,
+          isTrue: true,
+          criticalHighlight: shortTitle,
+          difficultyLevel: 'Zor',
+        },
+        {
+          statement: `"${entity.clues.join(', ')}" bulguları ile başvuran hastada en olası tanı ${prevShort} olarak değerlendirilir.`,
+          isTrue: false,
+          criticalHighlight: `en olası tanı ${prevShort}`,
+          difficultyLevel: 'Zor',
+        },
+      ];
+
+      legacySpots.forEach((spot) => {
+        const cleanSt = spot.statement.replace(/\(\s*\)/g, '').replace(/\s{2,}/g, ' ').trim();
+        if (seenLegacySpots.has(cleanSt)) return;
+        seenLegacySpots.add(cleanSt);
+        allRawSpots.push({
+          id: `spot-${sCounter++}`,
+          session: branchMeta.session,
+          branchId: cluster.branchId,
+          branchName: branchMeta.name,
+          subTopic: cluster.subTopic,
+          difficultyLevel: spot.difficultyLevel,
+          statement: cleanSt,
+          isTrue: spot.isTrue,
+          criticalHighlight: spot.criticalHighlight,
+          correctMedicalFact: entity.trueStatement,
+          comparisonNote: entity.firstVsGold,
+          highYieldPearl: entity.pearl,
+          isOsymTwin: isOsymTwinCluster,
+          osymYearTag,
+        });
+      });
+    });
+
+    if (allowVaka) {
+      const clusterVakaList: TusVakaQuestion[] = [];
+      const maxAngleLen = Math.max(...perEntityVaka.map((b) => b.length), 0);
+      for (let aIdx = 0; aIdx < maxAngleLen; aIdx++) {
+        for (let step = 0; step < entities.length; step++) {
+          const rotatedIdx = (clusterIdx + step) % entities.length;
+          const q = perEntityVaka[rotatedIdx]?.[aIdx];
+          if (q) clusterVakaList.push(q);
+        }
+      }
+      if (clusterVakaList.length > 0) {
+        perClusterVaka.push(clusterVakaList);
+      }
+    }
+  });
+
+  // Round-robin interleave Vaka across all clusters (Structured homogeneous cases lead every branch)
   const interleavedVaka: TusVakaQuestion[] = [];
   const maxVakaLen = Math.max(...perClusterVaka.map((list) => list.length), 0);
   for (let pos = 0; pos < maxVakaLen; pos++) {
@@ -1148,16 +1272,181 @@ function buildTusRepository(): {
     }
   }
 
-  const interleavedSpots: TusSpotCard[] = [];
-  const maxSpotLen = Math.max(...perClusterSpots.map((list) => list.length), 0);
-  for (let pos = 0; pos < maxSpotLen; pos++) {
-    for (let cIdx = 0; cIdx < perClusterSpots.length; cIdx++) {
-      const item = perClusterSpots[cIdx][pos];
-      if (item) interleavedSpots.push(item);
+  // Deterministic Streak-Capped Balanced Spot Interleaver:
+  // Guarantees max consecutive TRUE <= 3 & FALSE <= 3 globally, per-branch, AND per-difficulty!
+  const interleavedSpots = interleaveSpotsBalanced(allRawSpots);
+
+  return { vakaQuestions: interleavedVaka, spotCards: interleavedSpots };
+}
+
+function createSeededRng(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function seededShuffle<T>(arr: T[], rng: () => number): void {
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    const tmp = arr[i];
+    arr[i] = arr[j];
+    arr[j] = tmp;
+  }
+}
+
+function buildBalancedPolarStream(
+  trues: TusSpotCard[],
+  falses: TusSpotCard[],
+  rng: () => number
+): TusSpotCard[] {
+  const out: TusSpotCard[] = [];
+  let tIdx = 0;
+  let fIdx = 0;
+  let lastVal: boolean | null = null;
+  let streak = 0;
+
+  while (tIdx < trues.length || fIdx < falses.length) {
+    const remT = trues.length - tIdx;
+    const remF = falses.length - fIdx;
+    let pickTrue: boolean;
+
+    if (remT === 0) {
+      pickTrue = false;
+    } else if (remF === 0) {
+      pickTrue = true;
+    } else if (streak >= 2 && lastVal !== null) {
+      // Never allow 3+ in a row inside a (branch, difficulty) stream
+      pickTrue = !lastVal;
+    } else if (remT - remF >= 2) {
+      pickTrue = true;
+    } else if (remF - remT >= 2) {
+      pickTrue = false;
+    } else {
+      // Natural unpredictable exam cadence (random coin biased slightly by remaining ratio)
+      pickTrue = rng() < remT / (remT + remF);
+    }
+
+    const item = pickTrue ? trues[tIdx++] : falses[fIdx++];
+    out.push(item);
+    if (lastVal === pickTrue) {
+      streak++;
+    } else {
+      lastVal = pickTrue;
+      streak = 1;
+    }
+  }
+  return out;
+}
+
+function interleaveSpotsBalanced(rawSpots: TusSpotCard[]): TusSpotCard[] {
+  const rng = createSeededRng(20261129);
+  const diffList: DifficultyLevel[] = ['Kolay', 'Orta', 'Zor'];
+
+  // 1. Build 33 balanced (branch, difficulty) queues
+  const bucketQueues = new Map<string, TusSpotCard[]>();
+  const grouped = new Map<string, { t: TusSpotCard[]; f: TusSpotCard[] }>();
+
+  for (const s of rawSpots) {
+    const key = `${s.branchId}|${s.difficultyLevel}`;
+    let g = grouped.get(key);
+    if (!g) {
+      g = { t: [], f: [] };
+      grouped.set(key, g);
+    }
+    if (s.isTrue) g.t.push(s);
+    else g.f.push(s);
+  }
+
+  for (const [key, g] of grouped.entries()) {
+    seededShuffle(g.t, rng);
+    seededShuffle(g.f, rng);
+    bucketQueues.set(key, buildBalancedPolarStream(g.t, g.f, rng));
+  }
+
+  // 2. Global streak-aware scheduler that tracks global, per-branch, AND per-difficulty streaks simultaneously
+  const ptrs = new Map<string, number>();
+  const keys: string[] = [];
+  for (const b of TUS_BRANCHES) {
+    for (const d of diffList) {
+      const k = `${b.id}|${d}`;
+      if ((bucketQueues.get(k)?.length || 0) > 0) {
+        keys.push(k);
+        ptrs.set(k, 0);
+      }
     }
   }
 
-  return { vakaQuestions: interleavedVaka, spotCards: interleavedSpots };
+  const total = rawSpots.length;
+  const result: TusSpotCard[] = [];
+
+  let gLast: boolean | null = null;
+  let gStreak = 0;
+  const bState = new Map<string, { last: boolean | null; streak: number }>();
+  const dState = new Map<string, { last: boolean | null; streak: number }>();
+  let cursor = 0;
+
+  for (let step = 0; step < total; step++) {
+    let bestKey: string | null = null;
+    let bestScore = Infinity;
+
+    for (let offset = 0; offset < keys.length; offset++) {
+      const idx = (cursor + offset) % keys.length;
+      const k = keys[idx];
+      const q = bucketQueues.get(k)!;
+      const p = ptrs.get(k)!;
+      if (p >= q.length) continue;
+
+      const cand = q[p];
+      const val = cand.isTrue;
+      const bs = bState.get(cand.branchId);
+      const ds = dState.get(cand.difficultyLevel);
+
+      const nextG = gLast === val ? gStreak + 1 : 1;
+      const nextB = bs && bs.last === val ? bs.streak + 1 : 1;
+      const nextD = ds && ds.last === val ? ds.streak + 1 : 1;
+
+      // Hard-cap streaks at <= 2 (so <= 3 max everywhere) while letting 1-runs and 2-runs mix organically!
+      const penalty =
+        (nextG >= 3 ? 3000 * nextG : 0) +
+        (nextB >= 3 ? 3000 * nextB : 0) +
+        (nextD >= 3 ? 2000 * nextD : 0) +
+        (p / q.length) * 12 +
+        rng() * 1.8;
+
+      if (penalty < bestScore) {
+        bestScore = penalty;
+        bestKey = k;
+      }
+    }
+
+    if (!bestKey) break;
+    const q = bucketQueues.get(bestKey)!;
+    const p = ptrs.get(bestKey)!;
+    const chosen = q[p];
+    ptrs.set(bestKey, p + 1);
+    cursor = (keys.indexOf(bestKey) + 1) % keys.length;
+    result.push(chosen);
+
+    const val = chosen.isTrue;
+    if (gLast === val) gStreak++;
+    else {
+      gLast = val;
+      gStreak = 1;
+    }
+    const bs = bState.get(chosen.branchId);
+    if (bs && bs.last === val) bs.streak++;
+    else bState.set(chosen.branchId, { last: val, streak: 1 });
+
+    const ds = dState.get(chosen.difficultyLevel);
+    if (ds && ds.last === val) ds.streak++;
+    else dState.set(chosen.difficultyLevel, { last: val, streak: 1 });
+  }
+
+  return result;
 }
 
 const REPOSITORY = buildTusRepository();

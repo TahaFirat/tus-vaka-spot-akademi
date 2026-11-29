@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">TUS Vaka &amp; Spot Akademi</string>
+    <string name="title_activity_main">TUS Vaka &amp; Spot Akademi</string>
+    <string name="package_name">com.tus.akademi</string>
+    <string name="custom_url_scheme">com.tus.akademi</string>
+</resources>

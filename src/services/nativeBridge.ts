@@ -11,21 +11,48 @@ export const PRO_SIXMONTH_PRICE_LABEL = '1.199,99 ₺';
 export const PRO_MONTHLY_PRICE_LABEL = '299,99 ₺';
 export const PRO_STORAGE_KEY = 'tus_akademi_pro_unlocked_v1';
 
+export type NativePlatform = 'ios' | 'android' | 'web';
+
 interface WebKitMessageHandler {
   postMessage: (message: Record<string, unknown>) => void;
 }
 
-interface WindowWithWebKit extends Window {
+interface AndroidNativeBridge {
+  postMessage: (jsonPayload: string) => void;
+}
+
+interface WindowWithNative extends Window {
   webkit?: {
     messageHandlers?: {
       tusNative?: WebKitMessageHandler;
     };
   };
+  TusAndroidBridge?: AndroidNativeBridge;
+}
+
+/** Returns which native shell hosts the web app ('android', 'ios', or 'web'). */
+export function getNativePlatform(): NativePlatform {
+  if (typeof window === 'undefined') return 'web';
+  const w = window as unknown as WindowWithNative;
+  if (w.TusAndroidBridge && typeof w.TusAndroidBridge.postMessage === 'function') {
+    return 'android';
+  }
+  if (w.webkit?.messageHandlers?.tusNative) {
+    return 'ios';
+  }
+  return 'web';
 }
 
 function getNativeHandler(): WebKitMessageHandler | null {
   if (typeof window === 'undefined') return null;
-  const w = window as unknown as WindowWithWebKit;
+  const w = window as unknown as WindowWithNative;
+  if (w.TusAndroidBridge && typeof w.TusAndroidBridge.postMessage === 'function') {
+    return {
+      postMessage: (message: Record<string, unknown>) => {
+        w.TusAndroidBridge?.postMessage(JSON.stringify(message));
+      },
+    };
+  }
   return w.webkit?.messageHandlers?.tusNative ?? null;
 }
 
@@ -280,6 +307,7 @@ export async function purchaseLifetimePro(
   message: string;
 }> {
   const handler = getNativeHandler();
+  const storeName = getNativePlatform() === 'android' ? 'Google Play' : 'Apple StoreKit';
 
   if (handler) {
     return new Promise((resolve) => {
@@ -291,7 +319,7 @@ export async function purchaseLifetimePro(
         resolve({
           success: false,
           cancelled: true,
-          message: 'Apple StoreKit yanıt süresi aşıldı. Lütfen tekrar deneyin.',
+          message: `${storeName} yanıt süresi aşıldı. Lütfen tekrar deneyin.`,
         });
       }, 120000);
 
@@ -353,6 +381,7 @@ export async function restoreLifetimePro(): Promise<{
   message: string;
 }> {
   const handler = getNativeHandler();
+  const accountName = getNativePlatform() === 'android' ? 'Google Play' : 'Apple';
 
   if (handler) {
     return new Promise((resolve) => {
@@ -366,7 +395,7 @@ export async function restoreLifetimePro(): Promise<{
           success: alreadyPro,
           message: alreadyPro
             ? 'Önceki satın alımınız başarıyla geri yüklendi!'
-            : 'Bu Apple hesabında daha önce yapılmış bir satın alım bulunamadı.',
+            : `Bu ${accountName} hesabında daha önce yapılmış bir satın alım bulunamadı.`,
         });
       }, 30000);
 
@@ -387,7 +416,8 @@ export async function restoreLifetimePro(): Promise<{
           resolve({
             success: false,
             message:
-              detail.message || 'Bu Apple ID ile ilişkili aktif bir satın alım bulunamadı.',
+              detail.message ||
+              `Bu ${accountName} hesabı ile ilişkili aktif bir satın alım bulunamadı.`,
           });
         }
       };
