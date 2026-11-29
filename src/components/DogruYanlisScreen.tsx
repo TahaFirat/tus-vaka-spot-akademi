@@ -893,15 +893,15 @@ const DogruYanlisScreenInner: React.FC<DogruYanlisScreenProps> = ({
                 triggerHaptic('light');
                 setPinnedSpotId(null);
                 setCurrentIndex(Math.max(0, safeIndex - 1));
-                window.scrollTo({ top: 0, behavior: 'smooth' });
+                document.getElementById('app-scroll-container')?.scrollTo({ top: 0, behavior: 'smooth' });
               }}
-              className={`h-11 sm:h-12 rounded-xl sm:rounded-2xl border text-sm font-extrabold inline-flex items-center justify-center gap-1.5 transition active:scale-[0.98] disabled:opacity-35 ${
+              className={`h-10 sm:h-12 rounded-xl sm:rounded-2xl border text-[13px] sm:text-sm font-extrabold inline-flex items-center justify-center gap-1.5 transition active:scale-[0.98] disabled:opacity-35 ${
                 isLight
                   ? 'bg-slate-100 hover:bg-slate-200/80 border-slate-200 text-slate-700'
                   : 'bg-white/[0.06] hover:bg-white/10 border-white/10 text-slate-200'
               }`}
             >
-              <ChevronLeft className="w-4.5 h-4.5 shrink-0" />
+              <ChevronLeft className="w-4 h-4 shrink-0" />
               <span>Önceki</span>
             </button>
 
@@ -909,6 +909,8 @@ const DogruYanlisScreenInner: React.FC<DogruYanlisScreenProps> = ({
               type="button"
               onClick={() => {
                 triggerHaptic('light');
+                const scrollTop = () =>
+                  document.getElementById('app-scroll-container')?.scrollTo({ top: 0, behavior: 'smooth' });
                 const wasPinnedAndAnswered =
                   pinnedSpotId === currentSpot.id &&
                   (basketFilter === 'unsolved' ||
@@ -918,7 +920,7 @@ const DogruYanlisScreenInner: React.FC<DogruYanlisScreenProps> = ({
 
                 if (wasPinnedAndAnswered) {
                   setCurrentIndex(safeIndex);
-                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                  scrollTop();
                   return;
                 }
 
@@ -930,7 +932,7 @@ const DogruYanlisScreenInner: React.FC<DogruYanlisScreenProps> = ({
                   return;
                 }
                 setCurrentIndex(Math.min(filteredSpots.length - 1, safeIndex + 1));
-                window.scrollTo({ top: 0, behavior: 'smooth' });
+                scrollTop();
               }}
               disabled={
                 isPro &&
@@ -941,10 +943,10 @@ const DogruYanlisScreenInner: React.FC<DogruYanlisScreenProps> = ({
                     (basketFilter === 'wrong' && currentAnswer?.isCorrect))
                 )
               }
-              className="h-11 sm:h-12 rounded-xl sm:rounded-2xl bg-blue-600 hover:bg-blue-500 text-white text-sm font-extrabold inline-flex items-center justify-center gap-1.5 shadow-sm shadow-blue-600/20 transition active:scale-[0.98] disabled:opacity-40"
+              className="h-10 sm:h-12 rounded-xl sm:rounded-2xl bg-blue-600 hover:bg-blue-500 text-white text-[13px] sm:text-sm font-extrabold inline-flex items-center justify-center gap-1.5 shadow-sm shadow-blue-600/20 transition active:scale-[0.98] disabled:opacity-40"
             >
               <span>Sonraki</span>
-              <ChevronRight className="w-4.5 h-4.5" />
+              <ChevronRight className="w-4 h-4" />
             </button>
           </div>
 

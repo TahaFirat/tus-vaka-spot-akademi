@@ -1164,8 +1164,8 @@ export const STRUCTURED_PEDIATRICS_2_CLUSTERS: StructuredClusterSeed[] = [
         target: 'Miyokardit, aritmi veya konjenital kalp hastalığına bağlı pompa yetmezliği ve düşük kardiyak debi',
         hallmark: 'Taşikardi, soğuk ekstremitelere ek olarak hepatomegali, jugüler venöz dolgunluk, S3 gallop ve akciğerde raller',
         vignette:
-          '6 aylık bebek hızlı nefes alma, solukluk ve morarma ile getiriliyor. Kalp hızı 184/dk, kapiller dolum 4 saniye, karaciğer kot altını 4 cm geçiyor, akciğer bazallerinde ince raller ve dinlemekle S3 gallop ritmi duyuluyor. İlk 20 mL/kg sıvı bolusundan sonra hastanın dispnesinin ve oksijen ihtiyacının arttığı görülüyor',
-        clues: ['karaciğer kot altını 4 cm geçiyor', 'akciğer bazallerinde ince raller ve S3 gallop', 'sıvı bolusundan sonra dispnesinin arttığı'],
+          '6 aylık bebek hızlı nefes alma, solukluk ve morarma ile getiriliyor. Kalp hızı 184/dk, kapiller dolum 4 saniye, karaciğer kot altını 3 cm geçiyor, akciğer bazallerinde ince raller ve dinlemekle S3 gallop ritmi duyuluyor. İlk 20 mL/kg sıvı bolusundan sonra hastanın dispnesinin ve oksijen ihtiyacının arttığı görülüyor',
+        clues: ['karaciğer kot altını 3 cm geçiyor', 'akciğer bazallerinde ince raller ve S3 gallop', 'sıvı bolusundan sonra dispnesinin arttığı'],
         management: 'Sıvı yüklemesinden kaçınma (verilecekse 5-10 mL/kg yavaş), erken inotropik destek (milrinon, dobutamin veya epinefrin) ve diüretik/solunum desteği',
         pearl: 'Hipovolemik şoktan ayırmada hepatomegali, akciğerde raller ve gallop ritmi kritik ipuçlarıdır; standart 20 mL/kg hızlı sıvı bolusları pulmoner ödemi ağırlaştırır.',
         trapFalse: 'tedavisinde yüksek hacimli 60 mL/kg hızlı kristaloid yüklemesi yapılmalıdır',

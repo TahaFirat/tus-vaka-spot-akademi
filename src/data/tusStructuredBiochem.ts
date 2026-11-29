@@ -13,10 +13,10 @@ export const STRUCTURED_BIOCHEM_CLUSTERS: StructuredClusterSeed[] = [
         name: 'Von Gierke hastalığı',
         target: 'Glukoz-6-fosfataz enzim eksikliği (Tip Ia glikojenoz)',
         hallmark: 'Şiddetli açlık hipoglisemisi, laktik asidoz, hiperürisemi, hiperlipidemi ve taş bebek yüzü ile masif hepatomegali',
-        vignette: 'Dört aylık erkek bebek, beslenmeden 3 saat sonra gelişen konvülsiyon ve belirgin karın şişliği ile acil servise getiriliyor. Fizik muayenede yuvarlak yanaklı taş bebek yüzü ve kot altını 8 cm aşan karaciğer palpe edilirken dalak normal bulunuyor. Laboratuvarda kan şekeri 28 mg/dL, belirgin laktik asidoz, hiperürisemi ve sütlü görünümlü serumda hipertrigliseridemi saptanıyor.',
+        vignette: 'Dört aylık erkek bebek, beslenmeden 3 saat sonra gelişen konvülsiyon ve belirgin karın şişliği ile acil servise getiriliyor. Fizik muayenede yuvarlak yanaklı taş bebek yüzü ve kot altını 4 cm aşan belirgin hepatomegali palpe edilirken dalak normal bulunuyor. Laboratuvarda kan şekeri 28 mg/dL, belirgin laktik asidoz, hiperürisemi ve sütlü görünümlü serumda hipertrigliseridemi saptanıyor.',
         clues: [
           'beslenmeden 3 saat sonra gelişen konvülsiyon',
-          'taş bebek yüzü ve kot altını 8 cm aşan karaciğer',
+          'taş bebek yüzü ve kot altını 4 cm aşan belirgin hepatomegali',
           'belirgin laktik asidoz, hiperürisemi ve hipertrigliseridemi',
         ],
         management: 'G6PC gen analizi ile tanı ve sık nişasta öğünleri (pişmemiş mısır nişastası) + allopurinol tedavisi',

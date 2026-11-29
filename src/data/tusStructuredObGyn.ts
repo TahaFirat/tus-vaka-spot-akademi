@@ -226,7 +226,7 @@ export const STRUCTURED_OBGYN_CLUSTERS: StructuredClusterSeed[] = [
         target: 'Doğum sonrası miyometriyum kas liflerinin kasılamaması nedeniyle plasenta yatağındaki spiral arterlerin mekanik olarak kapanamaması',
         hallmark: 'Postpartum kanamanın en sık nedeni olup muayenede göbek üzerinde yumuşak, gevşek ve büyük uterus palpe edilmesi',
         vignette:
-          'Uzamış indüksiyon ve ikiz gebelik sonrası 4200 gram bebek doğuran 29 yaşındaki kadında plasenta tam ayrıldıktan hemen sonra yoğun vajinal kanama başlıyor. Karın muayenesinde uterus fundusu göbeğin 4 cm üzerinde, oldukça yumuşak ve hamur kıvamında hissediliyor',
+          'Uzamış doğum indüksiyonu sonrası 4200 gram makrozomik bebek doğuran 29 yaşındaki kadında plasenta tam ayrıldıktan hemen sonra yoğun vajinal kanama başlıyor. Karın muayenesinde uterus fundusu göbeğin üzerinde, oldukça yumuşak ve hamur kıvamında hissediliyor',
         clues: ['uzamış indüksiyon ve ikiz gebelik', 'yoğun vajinal kanama', 'uterus fundusu yumuşak ve hamur kıvamında'],
         management: 'Bimanüel uterus masajı, IV oksitosin infüzyonu, metilergonovin (hipertansiyonda kontrendike), karboprost (astımda kontrendike), traneksamik asit ve Bakri balonu',
         pearl: 'Postpartum kanamaların %70-80’inin nedenidir; hipertansif hastada ergot alkaloidleri, astımlı hastada ise prostaglandin F2-alfa kullanılmaz.',

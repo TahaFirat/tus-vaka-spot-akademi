@@ -23,21 +23,23 @@
     margin: 0;
     padding: 0;
     width: 100%;
-    min-height: 100%;
-    overflow-x: clip;
-    overscroll-behavior-x: none;
-    -webkit-overflow-scrolling: touch;
+    height: 100%;
+    overflow: hidden;
+    overscroll-behavior: none;
   }
 
-  html,
-  body {
-    touch-action: pan-y;
+  .app-scroll-viewport {
     overflow-y: auto;
+    overflow-x: clip;
+    overscroll-behavior-y: contain;
+    overscroll-behavior-x: none;
+    -webkit-overflow-scrolling: touch;
+    touch-action: pan-y;
   }
 }
 
 .pt-safe {
-  padding-top: max(0.45rem, var(--safe-top, 0px), env(safe-area-inset-top, 0px));
+  padding-top: max(var(--safe-top, 0px), env(safe-area-inset-top, 0px));
 }
 
 .pb-safe {
@@ -45,7 +47,7 @@
 }
 
 .pb-safe-dock {
-  padding-bottom: max(0.65rem, var(--safe-bottom, 0px), env(safe-area-inset-bottom, 0px));
+  padding-bottom: max(0.35rem, var(--safe-bottom, 0px), env(safe-area-inset-bottom, 0px));
 }
 
 /* ============================================================================

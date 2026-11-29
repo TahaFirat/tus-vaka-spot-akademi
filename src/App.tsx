@@ -611,23 +611,29 @@ export const App: React.FC = () => {
     activeTab === 'cikmis' ||
     activeTab === 'spot';
 
+  const scrollAppToTop = useCallback(() => {
+    const scroller = document.getElementById('app-scroll-container');
+    if (scroller) scroller.scrollTo({ top: 0, behavior: 'smooth' });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
+
   return (
     <div
-      className={`min-h-screen w-full overflow-x-clip flex flex-col transition-colors duration-200 ${
+      className={`h-[100dvh] w-full overflow-hidden flex flex-col transition-colors duration-200 ${
         isLightMode
           ? 'bg-[#F6F8FC] text-slate-900'
           : 'bg-[#0A0E17] text-slate-100'
       }`}
     >
-      {/* Sade, Tam Genişlikte Sabit Üst Bar (Sıfır Tekrar Buton, Rahat Dokunma Alanı) */}
+      {/* Sabit, Kilitli Üst Bar (Aşağı Kaydırırken Asla Kaymaz) */}
       <header
-        className={`sticky top-0 inset-x-0 z-30 pt-safe border-b backdrop-blur-xl transition-colors ${
+        className={`shrink-0 z-30 pt-safe border-b backdrop-blur-xl transition-colors ${
           isLightMode
-            ? 'bg-white/90 border-slate-200/80'
-            : 'bg-[#0C1220]/90 border-white/8'
+            ? 'bg-white/94 border-slate-200/80'
+            : 'bg-[#0C1220]/94 border-white/8'
         }`}
       >
-        <div className="max-w-4xl mx-auto h-14 px-3.5 sm:px-5 flex items-center justify-between gap-2">
+        <div className="max-w-4xl mx-auto h-12 sm:h-14 px-3 sm:px-5 flex items-center justify-between gap-2">
           {/* Sol: İkon + Akademi / Odak Geçişi */}
           <div className="flex items-center gap-2 shrink-0">
             <button
@@ -800,14 +806,12 @@ export const App: React.FC = () => {
         </div>
       </header>
 
-      {/* Ana İçerik Alanı (Yüzer Cam Nav Bar İçin Geniş Güvenli Boşluk & Akıcı Dikey Kaydırma) */}
+      {/* Bağımsız, Akıcı Dikey Kaydırma Alanı (Üst Bar & Alt Nav Bar Sabit Kalır, İçerik Asla Arkada Kalmaz) */}
       <main
-        className="flex-1 max-w-4xl w-full mx-auto px-3 sm:px-5 pt-2.5 sm:pt-3 pb-32 lg:pb-10"
-        style={{
-          paddingBottom:
-            'calc(7rem + max(var(--safe-bottom, 0px), env(safe-area-inset-bottom, 0px)))',
-        }}
+        id="app-scroll-container"
+        className="flex-1 min-h-0 w-full app-scroll-viewport"
       >
+        <div className="max-w-4xl w-full mx-auto px-3 sm:px-5 pt-2 sm:pt-3 pb-5 sm:pb-8">
         {!isOdakMode && isPro && proBannerVisible && (
           <div
             className={`rounded-2xl border px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs ${
@@ -980,9 +984,10 @@ export const App: React.FC = () => {
             </>
           )}
         </div>
+        </div>
       </main>
 
-      {/* Şeffaf, Basılı Tutup Kaydırılabilir "Liquid Glass" Yüzer Alt Navigasyon Çubuğu */}
+      {/* Yere Oturan, Şeffaf ve Basılı Tutup Kaydırılabilir "Liquid Glass" Alt Navigasyon Çubuğu */}
       {isOdakMode ? (
         <LiquidGlassTabBar
           tabs={odakPrimaryTabs}
@@ -990,7 +995,7 @@ export const App: React.FC = () => {
           isLight={isLightMode}
           onSelect={(tabId) => {
             setOdakSubTab(tabId);
-            window.scrollTo({ top: 0, behavior: 'smooth' });
+            scrollAppToTop();
           }}
         />
       ) : (
@@ -1004,7 +1009,7 @@ export const App: React.FC = () => {
             } else {
               setActiveTab(tabId);
             }
-            window.scrollTo({ top: 0, behavior: 'smooth' });
+            scrollAppToTop();
           }}
         />
       )}

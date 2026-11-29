@@ -63,7 +63,11 @@ public class MainActivity extends BridgeActivity {
             webView.setOverScrollMode(View.OVER_SCROLL_IF_CONTENT_SCROLLS);
             webView.setNestedScrollingEnabled(true);
             webView.addJavascriptInterface(new TusAndroidBridge(), "TusAndroidBridge");
-            setupInsetsListener(webView);
+        }
+
+        View rootContent = findViewById(android.R.id.content);
+        if (rootContent != null) {
+            setupInsetsListener(rootContent);
         }
 
         applySystemBarAppearance(true);
@@ -91,12 +95,12 @@ public class MainActivity extends BridgeActivity {
             Insets bars = windowInsets.getInsets(
                 WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout()
             );
-            float density = getResources().getDisplayMetrics().density;
-            if (density <= 0f) density = 1f;
-            safeTopDp = bars.top / density;
-            safeBottomDp = bars.bottom / density;
+            // Reserve exact native status bar & navigation bar height so WebView NEVER overlaps system bars
+            v.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+            safeTopDp = 0f;
+            safeBottomDp = 0f;
             injectSafeAreaInsetsToWeb();
-            return windowInsets;
+            return WindowInsetsCompat.CONSUMED;
         });
         ViewCompat.requestApplyInsets(target);
     }

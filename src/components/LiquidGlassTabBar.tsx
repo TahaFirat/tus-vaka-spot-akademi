@@ -15,9 +15,10 @@ interface LiquidGlassTabBarProps<T extends string> {
 }
 
 /**
- * Translucent Floating "Liquid Glass" Pill Tab Bar (iOS 26 / Telegram / YouTube style).
- * Supports both crisp single-tap navigation AND press-and-hold horizontal scrubbing
- * with a continuous refractive glass droplet indicator & haptic detents.
+ * Grounded, Docked Translucent "Liquid Glass" Bottom Navigation Bar.
+ * Anchored flush at the bottom of the locked app shell (never floats in mid-air over buttons)
+ * while preserving the translucent frosted glass material, luminous sliding droplet lens,
+ * and Telegram / iOS 26 style press-and-hold horizontal finger scrubbing with haptic detents.
  */
 export function LiquidGlassTabBar<T extends string>({
   tabs,
@@ -25,7 +26,7 @@ export function LiquidGlassTabBar<T extends string>({
   isLight,
   onSelect,
 }: LiquidGlassTabBarProps<T>) {
-  const trackRef = useRef<HTMLElement | null>(null);
+  const trackRef = useRef<HTMLDivElement | null>(null);
   const pointerIdRef = useRef<number | null>(null);
   const startXRef = useRef<number>(0);
   const lastHoveredIdxRef = useRef<number>(-1);
@@ -52,12 +53,11 @@ export function LiquidGlassTabBar<T extends string>({
       const el = trackRef.current;
       if (!el || tabs.length === 0) return { frac: activeIndex, idx: activeIndex };
       const rect = el.getBoundingClientRect();
-      const pad = 5;
+      const pad = 4;
       const innerWidth = Math.max(1, rect.width - pad * 2);
       const slotWidth = innerWidth / tabs.length;
       const relX = Math.max(0, Math.min(innerWidth - 0.01, clientX - rect.left - pad));
       const idx = Math.max(0, Math.min(tabs.length - 1, Math.floor(relX / slotWidth)));
-      // Center the lens smoothly on the finger while clamping inside the capsule bounds
       const rawFrac = (relX - slotWidth / 2) / slotWidth;
       const frac = Math.max(0, Math.min(tabs.length - 1, rawFrac));
       return { frac, idx };
@@ -65,7 +65,7 @@ export function LiquidGlassTabBar<T extends string>({
     [tabs.length, activeIndex]
   );
 
-  const handlePointerDown = (e: React.PointerEvent<HTMLElement>) => {
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0 && e.pointerType === 'mouse') return;
     pointerIdRef.current = e.pointerId;
     startXRef.current = e.clientX;
@@ -81,11 +81,10 @@ export function LiquidGlassTabBar<T extends string>({
     lastHoveredIdxRef.current = idx;
     setIsPressed(true);
     setHoveredIndex(idx);
-    // Snap lens right under the tapped slot initially so quick taps feel instant
     setDragFraction(idx);
   };
 
-  const handlePointerMove = (e: React.PointerEvent<HTMLElement>) => {
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (pointerIdRef.current !== e.pointerId) return;
     const dx = Math.abs(e.clientX - startXRef.current);
     if (dx > 6) {
@@ -101,7 +100,6 @@ export function LiquidGlassTabBar<T extends string>({
       lastHoveredIdxRef.current = idx;
       setHoveredIndex(idx);
       triggerHaptic('selection');
-      // Live-preview tab switch while scrubbing across tabs like iOS 26 / Telegram
       const targetTab = tabs[idx];
       if (targetTab && targetTab.id !== activeId) {
         onSelect(targetTab.id);
@@ -109,7 +107,7 @@ export function LiquidGlassTabBar<T extends string>({
     }
   };
 
-  const finishPointer = (e: React.PointerEvent<HTMLElement>, cancelled: boolean) => {
+  const finishPointer = (e: React.PointerEvent<HTMLDivElement>, cancelled: boolean) => {
     if (pointerIdRef.current !== e.pointerId) return;
     pointerIdRef.current = null;
     try {
@@ -141,49 +139,42 @@ export function LiquidGlassTabBar<T extends string>({
   const isScrubbing = isPressed && didDragRef.current;
 
   return (
-    <div
-      className="lg:hidden fixed inset-x-0 bottom-0 z-30 pointer-events-none flex justify-center px-3.5"
-      style={{
-        paddingBottom:
-          'calc(10px + max(var(--safe-bottom, 0px), env(safe-area-inset-bottom, 0px)))',
-      }}
+    <nav
+      aria-label="Ana Navigasyon"
+      className={`lg:hidden shrink-0 z-30 w-full border-t backdrop-blur-2xl pb-safe-dock pt-1.5 px-3 transition-colors ${
+        isLight
+          ? 'bg-white/82 border-slate-200/85 shadow-[0_-4px_20px_-6px_rgba(15,23,42,0.08)]'
+          : 'bg-[#0C1220]/84 border-white/10 shadow-[0_-6px_24px_-6px_rgba(0,0,0,0.5)]'
+      }`}
     >
-      {/* Subtle bottom scroll veil so content fades elegantly behind the floating glass capsule */}
+      {/* Grounded Translucent Glass Scrubbing Track */}
       <div
-        aria-hidden="true"
-        className={`fixed inset-x-0 bottom-0 h-24 pointer-events-none -z-10 ${
-          isLight
-            ? 'bg-gradient-to-t from-[#F6F8FC]/92 via-[#F6F8FC]/55 to-transparent'
-            : 'bg-gradient-to-t from-[#0A0E17]/94 via-[#0A0E17]/55 to-transparent'
-        }`}
-      />
-
-      <nav
         ref={trackRef}
-        aria-label="Ana Navigasyon"
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={(e) => finishPointer(e, false)}
         onPointerCancel={(e) => finishPointer(e, true)}
         style={{ touchAction: 'none' }}
-        className={`pointer-events-auto relative w-full max-w-[396px] h-[62px] rounded-full p-[5px] select-none transition-transform duration-200 ${
-          isPressed ? 'scale-[1.015]' : 'scale-100'
-        } ${isLight ? 'liquid-glass-tabbar-light' : 'liquid-glass-tabbar-dark'}`}
+        className={`relative w-full max-w-[420px] mx-auto h-[54px] rounded-2xl p-[4px] select-none transition-transform duration-150 ${
+          isLight
+            ? 'bg-slate-200/55 border border-white/80 shadow-[inset_0_1px_2px_rgba(15,23,42,0.06)]'
+            : 'bg-white/[0.06] border border-white/10 shadow-[inset_0_1px_2px_rgba(0,0,0,0.35)]'
+        }`}
       >
         {/* Sliding Refractive Glass Droplet Lens */}
         <div
           aria-hidden="true"
-          className={`pointer-events-none absolute top-[5px] bottom-[5px] left-[5px] rounded-full will-change-transform ${
+          className={`pointer-events-none absolute top-[4px] bottom-[4px] left-[4px] rounded-xl will-change-transform ${
             isLight ? 'liquid-glass-lens-light' : 'liquid-glass-lens-dark'
           }`}
           style={{
-            width: `calc((100% - 10px) / ${count})`,
+            width: `calc((100% - 8px) / ${count})`,
             transform: `translate3d(${visualPos * 100}%, 0, 0) scale(${
-              isPressed ? 1.055 : 1
+              isPressed ? 1.04 : 1
             })`,
             transition: isScrubbing
-              ? 'transform 45ms linear'
-              : 'transform 280ms cubic-bezier(0.22, 1, 0.36, 1)',
+              ? 'transform 40ms linear'
+              : 'transform 260ms cubic-bezier(0.22, 1, 0.36, 1)',
           }}
         />
 
@@ -203,23 +194,22 @@ export function LiquidGlassTabBar<T extends string>({
                 role="tab"
                 aria-selected={activeIndex === idx}
                 onClick={(e) => {
-                  // Pointer handlers handle touch/mouse; keep keyboard Enter/Space accessible
                   if (e.detail === 0) {
                     triggerHaptic('selection');
                     onSelect(tab.id);
                   }
                 }}
-                className={`relative flex flex-col items-center justify-center gap-0.5 rounded-full transition-all duration-150 ${
+                className={`relative flex flex-col items-center justify-center gap-0.5 rounded-xl transition-all duration-150 ${
                   isHighlighted
                     ? isLight
-                      ? 'text-blue-600 font-extrabold scale-[1.04]'
-                      : 'text-blue-300 font-extrabold scale-[1.04]'
+                      ? 'text-blue-600 font-extrabold scale-[1.03]'
+                      : 'text-blue-300 font-extrabold scale-[1.03]'
                     : isLight
                     ? 'text-slate-500 font-semibold'
                     : 'text-slate-400 font-semibold'
                 }`}
               >
-                <span className="transition-transform duration-150">{tab.icon}</span>
+                <span>{tab.icon}</span>
                 <span className="text-[10.5px] leading-none tracking-tight">
                   {tab.label}
                 </span>
@@ -227,7 +217,7 @@ export function LiquidGlassTabBar<T extends string>({
             );
           })}
         </div>
-      </nav>
-    </div>
+      </div>
+    </nav>
   );
 }

@@ -928,8 +928,8 @@ export const STRUCTURED_PEDIATRICS_1_CLUSTERS: StructuredClusterSeed[] = [
         target: 'Tiroid disgenezisi (%85) veya tiroid hormon sentez bozukluğuna bağlı tiroid hormon yetersizliği',
         hallmark: 'Uzamış sarılık, kabızlık, makroglossi, umblikal herni, geniş arka fontanel ve önlenebilir zeka geriliği',
         vignette:
-          '3 haftalık term bebek hala geçmeyen indirekt sarılık, çok uyuma, kalın sesle ağlama ve 4 günde bir dışkılama şikayetiyle getiriliyor. Muayenede büyük ve dışarı taşan dil, göbek fıtığı, kaba cilt ve 2 cm açık arka fontanel saptanıyor. Topuk kanı taramasında TSH >80 mIU/L ve serbest T4 çok düşük geliyor',
-        clues: ['geçmeyen indirekt sarılık', 'büyük ve dışarı taşan dil, göbek fıtığı', '2 cm açık arka fontanel'],
+          '3 haftalık term bebek hala geçmeyen indirekt sarılık, çok uyuma, kalın sesle ağlama ve 4 günde bir dışkılama şikayetiyle getiriliyor. Muayenede büyük ve dışarı taşan dil, göbek fıtığı, kaba cilt ve 1 cm’den geniş açık arka fontanel saptanıyor. Topuk kanı taramasında TSH >80 mIU/L ve serbest T4 çok düşük geliyor',
+        clues: ['geçmeyen indirekt sarılık', 'büyük ve dışarı taşan dil, göbek fıtığı', '1 cm’den geniş açık arka fontanel'],
         management: 'Doğumdan sonraki ilk 2 hafta içinde hemen oral L-tiroksin tedavisi başlanması (kalıcı zeka geriliğini önler)',
         pearl: 'Önlenebilir zeka geriliğinin en sık endokrin nedenidir; yenidoğan döneminde çoğunlukla asemptomatik olduğu için topuk kanı taraması hayati önem taşır.',
         trapFalse: 'tedaviye 6. aydan sonra başlanması nörolojik gelişim açısından yeterli kabul edilir',

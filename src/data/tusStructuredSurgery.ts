@@ -112,7 +112,7 @@ export const STRUCTURED_SURGERY_CLUSTERS: StructuredClusterSeed[] = [
           'Sol toraksa bıçaklanma sonrası getirilen 29 yaşındaki erkek hastada kan basıncı 75/45 mmHg, nabız 130/dk ve boyun venleri düzleşmiş izleniyor. Sol hemitoraksta solunum sesleri duyulmazken perküsyonda matite alınıyor; takılan göğüs tüpünden anında 1650 mL taze kan boşalıyor',
         clues: ['perküsyonda matite', 'boyun venleri düzleşmiş', 'göğüs tüpünden anında 1650 mL taze kan'],
         management: 'Eş zamanlı iki geniş damar yolundan volüm resüsitasyonu, tüp torakostomi ve devam eden kanamada acil torakotomi',
-        pearl: 'İlk drenajda 1500 mL üzeri veya ilk 2-4 saatte saatte 200 mL üzeri kanama acil cerrahi torakotomi endikasyonudur.',
+        pearl: 'İlk drenajda 1500 mL üzeri veya 2–4 saat boyunca saatlik 200 mL üzeri kanama acil cerrahi torakotomi endikasyonudur.',
         trapFalse: 'perküsyonda belirgin hipersonorite alınır ve boyun venleri mutlaka dolgunlaşır',
         trapHighlight: 'perküsyonda belirgin hipersonorite alınır',
       },
