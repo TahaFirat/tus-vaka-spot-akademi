@@ -159,7 +159,7 @@ export const BeklenenSpotlarScreen: React.FC<BeklenenSpotlarScreenProps> = React
       if (!isPro && todayFreePearlUsed >= DAILY_FREE_PEARL_LIMIT) {
         triggerHaptic('warning');
         onOpenPaywall(
-          `Bugünkü ${DAILY_FREE_PEARL_LIMIT} ücretsiz Altın Spot hakkın doldu. 2.751 spotun tamamı için PRO'ya geç.`
+          `${DAILY_FREE_PEARL_LIMIT} ücretsiz başlangıç Altın Spot hakkın doldu. 2.751 spotun tamamı için ilk kullanıcılara özel lansman fiyatıyla PRO'ya geç.`
         );
         return;
       }

@@ -4,7 +4,6 @@ import { TUS_BRANCHES } from '../data/tusMedicalRepository';
 import {
   DAILY_FREE_EXAM_LIMIT,
   DAILY_FREE_PEARL_LIMIT,
-  DAILY_FREE_SPOT_LIMIT,
   DAILY_FREE_VAKA_LIMIT,
   triggerHaptic,
 } from '../services/nativeBridge';
@@ -226,17 +225,17 @@ export const TusGuideModal: React.FC<TusGuideModalProps> = ({
 
             <div className={`rounded-2xl border p-3 space-y-2 ${cardBg}`}>
               <div className="flex items-center justify-between">
-                <span className="font-extrabold">Günlük Ücretsiz Haklar</span>
-                <span className="text-[10.5px] font-bold text-emerald-500">Her gün yenilenir</span>
+                <span className="font-extrabold">Ücretsiz Başlangıç Hakları</span>
+                <span className="text-[10.5px] font-bold text-amber-500">Tek seferlik</span>
               </div>
-              <div className="grid grid-cols-2 gap-1.5 text-[11.5px] font-semibold">
-                <div>• {DAILY_FREE_VAKA_LIMIT} Vaka / İkiz Sorusu</div>
-                <div>• {DAILY_FREE_SPOT_LIMIT} D/Y Spot Kartı</div>
-                <div>• {DAILY_FREE_PEARL_LIMIT} Altın Spot</div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[11.5px] font-semibold">
+                <div>• {DAILY_FREE_VAKA_LIMIT} Toplam Soru (Vaka / İkiz / D-Y)</div>
                 <div>• {DAILY_FREE_EXAM_LIMIT} Mini Deneme (15 Soru)</div>
+                <div>• {DAILY_FREE_PEARL_LIMIT} Altın Spot Önizleme</div>
+                <div>• Sınırsız Klinik Hesaplayıcı & Odak</div>
               </div>
               <p className={`text-[11px] ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
-                Klinik hesaplayıcılar, rehber ve odak sayacı sınırsızdır. Günlük haklarınız bittiğinde PRO ile kesintisiz devam edebilirsiniz.
+                Başlangıç hakların bittiğinde ilk kullanıcılara özel lansman fiyatıyla PRO’ya geçerek 32.335+ soruyu sınırsız çözebilirsin.
               </p>
             </div>
           </div>

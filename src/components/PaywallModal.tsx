@@ -112,6 +112,48 @@ export const PaywallModal: React.FC<PaywallModalProps> = ({
 
   if (!isOpen) return null;
 
+  // Compute accurate per-month equivalent from live StoreKit / Play Billing price
+  const parsePriceNumber = (label: string): number | null => {
+    const cleaned = label.replace(/[^\d.,]/g, '');
+    if (!cleaned) return null;
+    // Handle Turkish format "1.199,99" or "599,99" vs US "14.99"
+    const normalized =
+      cleaned.includes(',') && cleaned.includes('.')
+        ? cleaned.replace(/\./g, '').replace(',', '.')
+        : cleaned.includes(',')
+        ? cleaned.replace(',', '.')
+        : cleaned;
+    const val = Number.parseFloat(normalized);
+    return Number.isFinite(val) && val > 0 ? val : null;
+  };
+
+  const sixNum = parsePriceNumber(sixMonthPriceLabel);
+  const monthlyNum = parsePriceNumber(monthlyPriceLabel);
+  const currencySymbol = sixMonthPriceLabel.includes('₺')
+    ? '₺'
+    : sixMonthPriceLabel.includes('$')
+    ? '$'
+    : sixMonthPriceLabel.includes('€')
+    ? '€'
+    : '₺';
+
+  const perMonthValue =
+    sixNum !== null ? Math.floor((sixNum / 6) * 100) / 100 : null;
+  const perMonthLabel =
+    perMonthValue !== null
+      ? currencySymbol === '₺'
+        ? `${perMonthValue.toLocaleString('tr-TR', {
+            minimumFractionDigits: 2,
+            maximumFractionDigits: 2,
+          })} ₺`
+        : `${currencySymbol}${perMonthValue.toFixed(2)}`
+      : '99,99 ₺';
+
+  const savingsPct =
+    sixNum !== null && monthlyNum !== null && monthlyNum * 6 > sixNum
+      ? Math.round(((monthlyNum * 6 - sixNum) / (monthlyNum * 6)) * 100)
+      : 33;
+
   const plans: Array<{
     key: PlanKey;
     productId: string;
@@ -120,31 +162,37 @@ export const PaywallModal: React.FC<PaywallModalProps> = ({
     price: string;
     unit: string;
     badge?: string;
+    badgeTone?: 'emerald' | 'blue' | 'amber';
   }> = [
     {
       key: 'sixmonths',
       productId: PRO_SIXMONTH_PRODUCT_ID,
       title: '6 Aylık TUS Dönemi',
-      sub: 'Aylık 199,99 ₺’ye gelir',
+      sub: `Aylık ${perMonthLabel} • 2 Ay Hediye`,
       price: sixMonthPriceLabel,
       unit: '6 ayda bir',
-      badge: '%33 İNDİRİM',
+      badge: `EN POPÜLER • %${savingsPct} İNDİRİM`,
+      badgeTone: 'emerald',
     },
     {
       key: 'monthly',
       productId: PRO_MONTHLY_PRODUCT_ID,
       title: 'Aylık Plan',
-      sub: 'İstediğin an iptal',
+      sub: 'İstediğin an tek dokunuşla iptal',
       price: monthlyPriceLabel,
       unit: 'her ay',
+      badge: 'LANSMAN ÖZEL',
+      badgeTone: 'blue',
     },
     {
       key: 'lifetime',
       productId: PRO_PRODUCT_ID,
-      title: 'Ömür Boyu',
-      sub: 'Tek ödeme • Süresiz',
+      title: 'Ömür Boyu PRO',
+      sub: 'Tek ödeme • Tüm TUS dönemleri süresiz',
       price: priceLabel,
       unit: 'tek ödeme',
+      badge: 'EN AVANTAJLI',
+      badgeTone: 'amber',
     },
   ];
 
@@ -233,7 +281,7 @@ export const PaywallModal: React.FC<PaywallModalProps> = ({
               >
                 {reasonMessage ||
                   (totalSolvedCount >= FREE_QUESTION_LIMIT
-                    ? `Bugünkü ${FREE_QUESTION_LIMIT} ücretsiz soru hakkın doldu`
+                    ? `${FREE_QUESTION_LIMIT} ücretsiz başlangıç soru hakkın doldu`
                     : `${totalFmt}+ soru, ikiz ve altın spot sınırsız`)}
               </p>
             </div>
@@ -254,6 +302,36 @@ export const PaywallModal: React.FC<PaywallModalProps> = ({
           >
             <X className="w-4 h-4" />
           </button>
+        </div>
+
+        {/* İlk Kullanıcılara Özel Lansman Kampanya Şeridi */}
+        <div
+          className={`rounded-2xl border px-3 py-2 flex items-center justify-between gap-2 ${
+            isLight
+              ? 'bg-gradient-to-r from-emerald-50 via-blue-50/80 to-indigo-50/70 border-emerald-200/90 text-emerald-950'
+              : 'bg-gradient-to-r from-emerald-500/15 via-blue-500/15 to-indigo-500/15 border-emerald-400/30 text-emerald-100'
+          }`}
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="w-6 h-6 rounded-lg bg-emerald-600 text-white flex items-center justify-center shrink-0">
+              <Sparkles className="w-3.5 h-3.5" />
+            </span>
+            <div className="min-w-0">
+              <div className="text-[11.5px] font-extrabold leading-tight">
+                İlk Kullanıcılara Özel Lansman Fiyatı
+              </div>
+              <div
+                className={`text-[10px] font-semibold leading-tight mt-0.5 ${
+                  isLight ? 'text-slate-600' : 'text-slate-300'
+                }`}
+              >
+                Erken dönem hekimlerimize özel başlangıç tarifesi
+              </div>
+            </div>
+          </div>
+          <span className="px-2 py-0.5 rounded-lg bg-emerald-600 text-white text-[10px] font-extrabold whitespace-nowrap shrink-0">
+            LANSMAN
+          </span>
         </div>
 
         {/* Ultra-Compact 3-Point Value Strip */}
@@ -310,7 +388,19 @@ export const PaywallModal: React.FC<PaywallModalProps> = ({
                       {plan.title}
                     </span>
                     {plan.badge && available && (
-                      <span className="px-1.5 py-0.5 rounded-md bg-emerald-600 text-white text-[9.5px] font-extrabold tracking-wide">
+                      <span
+                        className={`px-1.5 py-0.5 rounded-md text-[9.5px] font-extrabold tracking-wide ${
+                          plan.badgeTone === 'emerald'
+                            ? 'bg-emerald-600 text-white'
+                            : plan.badgeTone === 'amber'
+                            ? isLight
+                              ? 'bg-amber-500/15 text-amber-800'
+                              : 'bg-amber-400/20 text-amber-200'
+                            : isLight
+                            ? 'bg-blue-600/12 text-blue-700'
+                            : 'bg-blue-400/20 text-blue-200'
+                        }`}
+                      >
                         {plan.badge}
                       </span>
                     )}

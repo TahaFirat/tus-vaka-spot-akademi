@@ -1,14 +1,17 @@
-export const DAILY_FREE_VAKA_LIMIT = 15;
-export const DAILY_FREE_SPOT_LIMIT = 15;
-export const DAILY_FREE_PEARL_LIMIT = 10;
-export const DAILY_FREE_EXAM_LIMIT = 1;
-export const FREE_QUESTION_LIMIT = DAILY_FREE_VAKA_LIMIT;
+export const FREE_TOTAL_QUESTION_LIMIT = 30;
+export const FREE_TOTAL_PEARL_LIMIT = 5;
+export const FREE_TOTAL_EXAM_LIMIT = 1;
+export const DAILY_FREE_VAKA_LIMIT = FREE_TOTAL_QUESTION_LIMIT;
+export const DAILY_FREE_SPOT_LIMIT = FREE_TOTAL_QUESTION_LIMIT;
+export const DAILY_FREE_PEARL_LIMIT = FREE_TOTAL_PEARL_LIMIT;
+export const DAILY_FREE_EXAM_LIMIT = FREE_TOTAL_EXAM_LIMIT;
+export const FREE_QUESTION_LIMIT = FREE_TOTAL_QUESTION_LIMIT;
 export const PRO_PRODUCT_ID = 'com.tus.akademi.lifetime.pro';
 export const PRO_MONTHLY_PRODUCT_ID = 'com.tus.akademi.pro.monthly';
 export const PRO_SIXMONTH_PRODUCT_ID = 'com.tus.akademi.pro.sixmonths';
-export const PRO_PRICE_LABEL = '1.999,99 ₺';
-export const PRO_SIXMONTH_PRICE_LABEL = '1.199,99 ₺';
-export const PRO_MONTHLY_PRICE_LABEL = '299,99 ₺';
+export const PRO_PRICE_LABEL = '999,99 ₺';
+export const PRO_SIXMONTH_PRICE_LABEL = '599,99 ₺';
+export const PRO_MONTHLY_PRICE_LABEL = '149,99 ₺';
 export const PRO_STORAGE_KEY = 'tus_akademi_pro_unlocked_v1';
 
 export type NativePlatform = 'ios' | 'android' | 'web';

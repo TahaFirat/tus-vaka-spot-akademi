@@ -42,7 +42,10 @@ import {
   getLocalDateString,
   getTusCountdownParts,
   loadStudyState,
+  loadTrialUsage,
+  OneTimeTrialUsage,
   saveStudyState,
+  saveTrialUsage,
   TusExamAttempt,
   TusStudyState,
   TwinYearFilter,
@@ -79,6 +82,9 @@ type QueueBasket =
 
 export const App: React.FC = () => {
   const [studyState, setStudyState] = useState<TusStudyState>(() => loadStudyState());
+  const [trialUsage, setTrialUsage] = useState<OneTimeTrialUsage>(() =>
+    loadTrialUsage(loadStudyState())
+  );
   const [activeTab, setActiveTab] = useState<MainTabId>(() =>
     loadStudyState().uiMode === 'odak' ? 'odak' : 'home'
   );
@@ -334,15 +340,38 @@ export const App: React.FC = () => {
     []
   );
 
+  const totalFreeQuestionsUsed = Math.max(
+    trialUsage.questions,
+    studyState.todayFreeVakaUsed + studyState.todayFreeSpotUsed
+  );
+  const totalFreeExamsUsed = Math.max(
+    trialUsage.exams,
+    studyState.todayFreeExamUsed,
+    studyState.examHistory.length
+  );
+  const totalFreePearlsUsed = Math.max(
+    trialUsage.pearls,
+    studyState.todayFreePearlUsed
+  );
+
   const handleRecordVakaAnswer = useCallback(
     (
       questionId: string,
       selected: OptionLetter,
       isCorrect: boolean,
-      branchId: TusBranchId
+      branchId: TusBranchId,
+      fromExam = false
     ) => {
+      const alreadyExisted = Boolean(latestStateRef.current.vakaAnswers[questionId]);
+      if (!isPro && !alreadyExisted && !fromExam) {
+        setTrialUsage((prev) => {
+          const next = { ...prev, questions: prev.questions + 1 };
+          saveTrialUsage(next);
+          return next;
+        });
+      }
       setStudyState((prev) => {
-        const alreadyExisted = Boolean(prev.vakaAnswers[questionId]);
+        const existed = Boolean(prev.vakaAnswers[questionId]);
         const now = Date.now();
         const nextState: TusStudyState = {
           ...prev,
@@ -359,11 +388,11 @@ export const App: React.FC = () => {
               now
             ),
           },
-          todaySolvedCount: alreadyExisted
+          todaySolvedCount: existed
             ? prev.todaySolvedCount
             : prev.todaySolvedCount + 1,
           todayFreeVakaUsed:
-            !isPro && !alreadyExisted
+            !isPro && !existed && !fromExam
               ? prev.todayFreeVakaUsed + 1
               : prev.todayFreeVakaUsed,
         };
@@ -381,8 +410,16 @@ export const App: React.FC = () => {
       isCorrect: boolean,
       branchId: TusBranchId
     ) => {
+      const alreadyExisted = Boolean(latestStateRef.current.spotAnswers[spotId]);
+      if (!isPro && !alreadyExisted) {
+        setTrialUsage((prev) => {
+          const next = { ...prev, questions: prev.questions + 1 };
+          saveTrialUsage(next);
+          return next;
+        });
+      }
       setStudyState((prev) => {
-        const alreadyExisted = Boolean(prev.spotAnswers[spotId]);
+        const existed = Boolean(prev.spotAnswers[spotId]);
         const now = Date.now();
         const nextState: TusStudyState = {
           ...prev,
@@ -399,11 +436,11 @@ export const App: React.FC = () => {
               now
             ),
           },
-          todaySolvedCount: alreadyExisted
+          todaySolvedCount: existed
             ? prev.todaySolvedCount
             : prev.todaySolvedCount + 1,
           todayFreeSpotUsed:
-            !isPro && !alreadyExisted
+            !isPro && !existed
               ? prev.todayFreeSpotUsed + 1
               : prev.todayFreeSpotUsed,
         };
@@ -460,21 +497,54 @@ export const App: React.FC = () => {
 
   const handleConsumeFreePearl = useCallback(() => {
     if (isPro) return;
+    setTrialUsage((prev) => {
+      const next = { ...prev, pearls: prev.pearls + 1 };
+      saveTrialUsage(next);
+      return next;
+    });
     setStudyState((prev) => ({
       ...prev,
       todayFreePearlUsed: prev.todayFreePearlUsed + 1,
     }));
   }, [isPro]);
 
+  const handleConsumeFreeExam = useCallback(() => {
+    if (isPro) return;
+    setTrialUsage((prev) => {
+      const next = { ...prev, exams: Math.max(prev.exams, 1) };
+      saveTrialUsage(next);
+      return next;
+    });
+    setStudyState((prev) => {
+      const nextState = {
+        ...prev,
+        todayFreeExamUsed: Math.max(prev.todayFreeExamUsed, 1),
+      };
+      saveStudyState(nextState);
+      return nextState;
+    });
+  }, [isPro]);
+
   const handleRecordExamAttempt = useCallback(
     (attempt: TusExamAttempt) => {
-      setStudyState((prev) => ({
-        ...prev,
-        examHistory: [attempt, ...prev.examHistory].slice(0, 30),
-        todayFreeExamUsed: !isPro
-          ? prev.todayFreeExamUsed + 1
-          : prev.todayFreeExamUsed,
-      }));
+      if (!isPro) {
+        setTrialUsage((prev) => {
+          const next = { ...prev, exams: Math.max(prev.exams, 1) };
+          saveTrialUsage(next);
+          return next;
+        });
+      }
+      setStudyState((prev) => {
+        const nextState = {
+          ...prev,
+          examHistory: [attempt, ...prev.examHistory].slice(0, 30),
+          todayFreeExamUsed: !isPro
+            ? Math.max(prev.todayFreeExamUsed, 1)
+            : prev.todayFreeExamUsed,
+        };
+        saveStudyState(nextState);
+        return nextState;
+      });
     },
     [isPro]
   );
@@ -879,7 +949,7 @@ export const App: React.FC = () => {
                 <BeklenenSpotlarScreen
                   isPro={isPro}
                   isLight={isLightMode}
-                  todayFreePearlUsed={studyState.todayFreePearlUsed}
+                  todayFreePearlUsed={totalFreePearlsUsed}
                   focusedPearlId={focusedPearlId}
                   openedFromWidget={openedFromWidget}
                   pinnedWidgetPearlId={studyState.pinnedWidgetPearlId}
@@ -903,7 +973,7 @@ export const App: React.FC = () => {
                   mode="standard"
                   isPro={isPro}
                   isLight={isLightMode}
-                  todayFreeUsed={studyState.todayFreeVakaUsed}
+                  todayFreeUsed={totalFreeQuestionsUsed}
                   vakaAnswers={studyState.vakaAnswers}
                   bookmarkedVakaIds={studyState.bookmarkedVakaIds}
                   onRecordVakaAnswer={handleRecordVakaAnswer}
@@ -938,7 +1008,7 @@ export const App: React.FC = () => {
                   mode="osym_twin"
                   isPro={isPro}
                   isLight={isLightMode}
-                  todayFreeUsed={studyState.todayFreeVakaUsed}
+                  todayFreeUsed={totalFreeQuestionsUsed}
                   vakaAnswers={studyState.vakaAnswers}
                   bookmarkedVakaIds={studyState.bookmarkedVakaIds}
                   onRecordVakaAnswer={handleRecordVakaAnswer}
@@ -971,7 +1041,7 @@ export const App: React.FC = () => {
                 <DogruYanlisScreen
                   isPro={isPro}
                   isLight={isLightMode}
-                  todayFreeUsed={studyState.todayFreeSpotUsed}
+                  todayFreeUsed={totalFreeQuestionsUsed}
                   spotAnswers={studyState.spotAnswers}
                   bookmarkedSpotIds={studyState.bookmarkedSpotIds}
                   onRecordSpotAnswer={handleRecordSpotAnswer}
@@ -999,8 +1069,9 @@ export const App: React.FC = () => {
                 <DenemeRehberScreen
                   isPro={isPro}
                   isLight={isLightMode}
-                  todayFreeExamUsed={studyState.todayFreeExamUsed}
+                  todayFreeExamUsed={totalFreeExamsUsed}
                   vakaAnswers={studyState.vakaAnswers}
+                  onConsumeFreeExam={handleConsumeFreeExam}
                   onRecordExamAttempt={handleRecordExamAttempt}
                   onRecordVakaAnswer={handleRecordVakaAnswer}
                   onOpenPaywall={handleOpenPaywall}
@@ -1087,7 +1158,7 @@ export const App: React.FC = () => {
           setIsPro(true);
           setProBannerVisible(true);
         }}
-        totalSolvedCount={studyState.todayFreeVakaUsed}
+        totalSolvedCount={totalFreeQuestionsUsed}
         reasonMessage={paywallReason}
         priceLabel={proPriceLabel}
         monthlyPriceLabel={proMonthlyPriceLabel}

@@ -316,11 +316,11 @@ const VakaTestScreenInner: React.FC<VakaTestScreenProps> = ({
       !sessionKeptSet.has(currentQuestion.id);
     if (currentAnswer && !isRetryAllowed) return;
 
-    // Daily Free Quota Gate: 15 free questions/day -> instant redirect to PRO paywall
+    // One-time Starter Quota Gate: 30 total free questions -> redirect to PRO paywall
     if (!isPro && todayFreeUsed >= DAILY_FREE_VAKA_LIMIT && !currentAnswer) {
       await triggerHaptic('warning');
       onOpenPaywall(
-        `Bugünkü ${DAILY_FREE_VAKA_LIMIT} ücretsiz soru hakkın doldu. PRO ile sınırsız devam et veya yarın yenilenmesini bekle.`
+        `${DAILY_FREE_VAKA_LIMIT} ücretsiz başlangıç soru hakkın doldu. İlk kullanıcılara özel lansman fiyatıyla sınırsız devam et.`
       );
       return;
     }
@@ -924,25 +924,32 @@ const VakaTestScreenInner: React.FC<VakaTestScreenProps> = ({
               </span>
             </div>
 
-            {currentQuestion.clinicalClues.length > 0 && (
-              <button
-                type="button"
-                onClick={() => {
-                  triggerHaptic('light');
-                  setShowClues((prev) => !prev);
-                }}
-                className={`inline-flex items-center gap-1 px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-lg text-[11.5px] sm:text-xs font-extrabold shrink-0 transition ${
-                  showClues
-                    ? 'bg-amber-500/20 text-amber-600 dark:text-amber-300'
-                    : isLight
-                    ? 'text-blue-600 hover:bg-blue-50'
-                    : 'text-blue-400 hover:bg-white/6'
-                }`}
-              >
-                <Lightbulb className="w-3.5 h-3.5 shrink-0" />
-                <span>{showClues ? 'Gizle' : 'İpucu'}</span>
-              </button>
-            )}
+            <div className="flex items-center gap-1.5 shrink-0">
+              {!isPro && (
+                <span className="px-2 py-0.5 rounded-lg bg-amber-500/12 text-amber-600 dark:text-amber-300 text-[11px] font-extrabold tabular-nums">
+                  {Math.max(0, DAILY_FREE_VAKA_LIMIT - todayFreeUsed)}/{DAILY_FREE_VAKA_LIMIT} hak
+                </span>
+              )}
+              {currentQuestion.clinicalClues.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('light');
+                    setShowClues((prev) => !prev);
+                  }}
+                  className={`inline-flex items-center gap-1 px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-lg text-[11.5px] sm:text-xs font-extrabold shrink-0 transition ${
+                    showClues
+                      ? 'bg-amber-500/20 text-amber-600 dark:text-amber-300'
+                      : isLight
+                      ? 'text-blue-600 hover:bg-blue-50'
+                      : 'text-blue-400 hover:bg-white/6'
+                  }`}
+                >
+                  <Lightbulb className="w-3.5 h-3.5 shrink-0" />
+                  <span>{showClues ? 'Gizle' : 'İpucu'}</span>
+                </button>
+              )}
+            </div>
           </div>
 
           {/* Inline AMBOSS-Style Clinical Clue Strip (Only when tapped) */}
@@ -1102,7 +1109,7 @@ const VakaTestScreenInner: React.FC<VakaTestScreenProps> = ({
                 if (!isPro && todayFreeUsed >= DAILY_FREE_VAKA_LIMIT) {
                   triggerHaptic('warning');
                   onOpenPaywall(
-                    `Bugünkü ${DAILY_FREE_VAKA_LIMIT} ücretsiz soru hakkın doldu. PRO ile sınırsız devam et veya yarın yenilenmesini bekle.`
+                    `${DAILY_FREE_VAKA_LIMIT} ücretsiz başlangıç soru hakkın doldu. İlk kullanıcılara özel lansman fiyatıyla sınırsız devam et.`
                   );
                   return;
                 }

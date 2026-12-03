@@ -272,7 +272,7 @@ const DogruYanlisScreenInner: React.FC<DogruYanlisScreenProps> = ({
       if (!isPro && todayFreeUsed >= DAILY_FREE_SPOT_LIMIT && !currentAnswer) {
         await triggerHaptic('warning');
         onOpenPaywall(
-          `Bugünkü ${DAILY_FREE_SPOT_LIMIT} ücretsiz D/Y spot hakkın doldu. Sınırsız çözüm için PRO'ya geç veya yarın yenilenmesini bekle.`
+          `${DAILY_FREE_SPOT_LIMIT} ücretsiz başlangıç soru hakkın doldu. İlk kullanıcılara özel lansman fiyatıyla sınırsız devam et.`
         );
         return;
       }
@@ -820,8 +820,8 @@ const DogruYanlisScreenInner: React.FC<DogruYanlisScreenProps> = ({
               </span>
             </div>
             {!isPro && (
-              <span className="text-[11px] font-extrabold text-amber-500 shrink-0 tabular-nums">
-                {Math.max(0, DAILY_FREE_SPOT_LIMIT - todayFreeUsed)} hak
+              <span className="px-2 py-0.5 rounded-lg bg-amber-500/12 text-amber-600 dark:text-amber-300 text-[11px] font-extrabold shrink-0 tabular-nums">
+                {Math.max(0, DAILY_FREE_SPOT_LIMIT - todayFreeUsed)}/{DAILY_FREE_SPOT_LIMIT} hak
               </span>
             )}
           </div>
@@ -912,7 +912,7 @@ const DogruYanlisScreenInner: React.FC<DogruYanlisScreenProps> = ({
                 if (!isPro && todayFreeUsed >= DAILY_FREE_SPOT_LIMIT) {
                   triggerHaptic('warning');
                   onOpenPaywall(
-                    `Bugünkü ${DAILY_FREE_SPOT_LIMIT} ücretsiz D/Y spot hakkın doldu. Sınırsız devam etmek için PRO'ya geç.`
+                    `${DAILY_FREE_SPOT_LIMIT} ücretsiz başlangıç soru hakkın doldu. İlk kullanıcılara özel lansman fiyatıyla sınırsız devam et.`
                   );
                   return;
                 }

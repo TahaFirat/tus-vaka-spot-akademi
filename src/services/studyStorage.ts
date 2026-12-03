@@ -281,10 +281,7 @@ export function loadStudyState(): TusStudyState {
         streakDays = 1;
       }
       todaySolvedCount = 0;
-      todayFreeVakaUsed = 0;
-      todayFreeSpotUsed = 0;
-      todayFreePearlUsed = 0;
-      todayFreeExamUsed = 0;
+      // Ücretsiz başlangıç hakları tek seferliktir — gün değişiminde sıfırlanmaz
     }
 
     const migratedDate = parsed.targetTusDate
@@ -346,6 +343,71 @@ export function saveStudyState(state: TusStudyState): void {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
   } catch {
     // Depolama kotası aşımını yoksay
+  }
+}
+
+export interface OneTimeTrialUsage {
+  questions: number;
+  exams: number;
+  pearls: number;
+}
+
+const TRIAL_USAGE_KEY = 'tus_akademi_trial_usage_v1';
+
+export function loadTrialUsage(fallbackState?: TusStudyState): OneTimeTrialUsage {
+  let stored: Partial<OneTimeTrialUsage> | null = null;
+  if (typeof window !== 'undefined') {
+    try {
+      const raw = localStorage.getItem(TRIAL_USAGE_KEY);
+      if (raw) {
+        stored = JSON.parse(raw) as Partial<OneTimeTrialUsage>;
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }
+
+  const counterQuestions = fallbackState
+    ? (fallbackState.todayFreeVakaUsed || 0) +
+      (fallbackState.todayFreeSpotUsed || 0)
+    : 0;
+  const stateExams = fallbackState
+    ? Math.max(
+        fallbackState.examHistory.length,
+        fallbackState.todayFreeExamUsed || 0
+      )
+    : 0;
+  const statePearls = fallbackState ? fallbackState.todayFreePearlUsed || 0 : 0;
+
+  if (stored) {
+    return {
+      questions: Math.max(Number(stored.questions) || 0, counterQuestions),
+      exams: Math.max(Number(stored.exams) || 0, stateExams),
+      pearls: Math.max(Number(stored.pearls) || 0, statePearls),
+    };
+  }
+
+  // First-time migration from pre-v1.6.2 state
+  const legacyAnswered = fallbackState
+    ? Object.keys(fallbackState.vakaAnswers).length +
+      Object.keys(fallbackState.spotAnswers).length
+    : 0;
+
+  const migrated: OneTimeTrialUsage = {
+    questions: Math.max(legacyAnswered, counterQuestions),
+    exams: stateExams,
+    pearls: statePearls,
+  };
+  saveTrialUsage(migrated);
+  return migrated;
+}
+
+export function saveTrialUsage(usage: OneTimeTrialUsage): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(TRIAL_USAGE_KEY, JSON.stringify(usage));
+  } catch {
+    // ignore storage errors
   }
 }
 

@@ -27,9 +27,9 @@ final class TUSStoreKitManager: NSObject, SKProductsRequestDelegate, SKPaymentTr
     private var updatesTask: Task<Void, Never>?
     private var cachedProducts: [String: Product] = [:]
     private var cachedSK1Products: [String: SKProduct] = [:]
-    private var cachedDisplayPrice: String = "1.999,99 ₺"
-    private var cachedMonthlyDisplayPrice: String = "299,99 ₺"
-    private var cachedSixMonthDisplayPrice: String = "1.199,99 ₺"
+    private var cachedDisplayPrice: String = "999,99 ₺"
+    private var cachedMonthlyDisplayPrice: String = "149,99 ₺"
+    private var cachedSixMonthDisplayPrice: String = "599,99 ₺"
 
     // StoreKit 1 continuation bridges
     private var sk1ProductRequest: SKProductsRequest?

@@ -40,12 +40,14 @@ interface DenemeRehberScreenProps {
   isLight: boolean;
   todayFreeExamUsed: number;
   vakaAnswers?: Record<string, unknown>;
+  onConsumeFreeExam?: () => void;
   onRecordExamAttempt: (attempt: TusExamAttempt) => void;
   onRecordVakaAnswer: (
     questionId: string,
     selected: OptionLetter,
     isCorrect: boolean,
-    branchId: TusBranchId
+    branchId: TusBranchId,
+    fromExam?: boolean
   ) => void;
   onOpenPaywall: (reason?: string) => void;
   onOpenGuide?: (tab?: 'puan' | 'dagilim' | 'sistem') => void;
@@ -65,11 +67,11 @@ const EXAM_MODES: ExamModeConfig[] = [
   {
     id: 'free-15',
     title: 'Mini Karma Deneme',
-    subtitle: 'Temel & Klinik karma 15 soru • Günde 1 ücretsiz',
+    subtitle: 'Temel & Klinik karma 15 soru • 1 ücretsiz hak (tek seferlik)',
     questionCount: 15,
     durationMinutes: 20,
     requiresPro: false,
-    badge: 'ÜCRETSİZ • 15 SORU',
+    badge: '1 ÜCRETSİZ • 15 SORU',
   },
   {
     id: 'ttbt-25',
@@ -162,6 +164,7 @@ const DenemeRehberScreenInner: React.FC<DenemeRehberScreenProps> = ({
   isLight,
   todayFreeExamUsed,
   vakaAnswers = {},
+  onConsumeFreeExam,
   onRecordExamAttempt,
   onRecordVakaAnswer,
   onOpenPaywall,
@@ -230,9 +233,13 @@ const DenemeRehberScreenInner: React.FC<DenemeRehberScreenProps> = ({
     if (!isPro && todayFreeExamUsed >= DAILY_FREE_EXAM_LIMIT) {
       triggerHaptic('warning');
       onOpenPaywall(
-        `Bugünkü ücretsiz mini deneme hakkın doldu. PRO ile sınırsız deneme çöz veya yarın yenilenmesini bekle.`
+        `Ücretsiz deneme sınavı hakkını kullandın. İlk kullanıcılara özel lansman fiyatıyla tüm denemeleri sınırsız aç.`
       );
       return;
+    }
+
+    if (!isPro && !mode.requiresPro) {
+      onConsumeFreeExam?.();
     }
 
     const basePool = TUS_VAKA_QUESTIONS;
@@ -318,11 +325,11 @@ const DenemeRehberScreenInner: React.FC<DenemeRehberScreenProps> = ({
       } else if (chosen === q.correctOption) {
         correctCount += 1;
         bStat.correct += 1;
-        onRecordVakaAnswer(q.id, chosen, true, q.branchId);
+        onRecordVakaAnswer(q.id, chosen, true, q.branchId, true);
       } else {
         wrongCount += 1;
         bStat.wrong += 1;
-        onRecordVakaAnswer(q.id, chosen, false, q.branchId);
+        onRecordVakaAnswer(q.id, chosen, false, q.branchId, true);
       }
     });
 
