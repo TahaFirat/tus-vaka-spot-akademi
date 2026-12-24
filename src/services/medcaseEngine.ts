@@ -12,8 +12,7 @@ import {
   PatientVitals,
 } from '../data/medcase/medcaseTypes';
 import {
-  MEDCASE_DAILY_LIMIT_LIFETIME,
-  MEDCASE_DAILY_LIMIT_SUBSCRIBER,
+  MEDCASE_DAILY_LIMIT_PRO,
   MEDCASE_FREE_DEMO_LIMIT,
   ProTier,
 } from './nativeBridge';
@@ -193,6 +192,96 @@ export function applyDelayDeterioration(
   });
 }
 
+/**
+ * Realistic physiological vital drift as simulated clinical minutes pass before definitive stabilization.
+ * - Keeps stable outpatient clinic cases calm (gentle ±1 HR fluctuation only)
+ * - In acute/unstable cases, vitals visibly respond to ongoing untreated illness every 3 simulated minutes
+ *   while staying strictly within clinically bounded ceilings/floors (never unfairly crashes during workup).
+ */
+export function applyTimeCourseVitalDrift(
+  currentVitals: PatientVitals,
+  initialVitals: PatientVitals,
+  scenario: MedCaseScenario,
+  prevMinutes: number,
+  nextMinutes: number,
+  ageGroup: PatientAgeGroup = 'adult'
+): PatientVitals {
+  const prevStep = Math.floor(prevMinutes / 3);
+  const nextStep = Math.floor(nextMinutes / 3);
+  if (nextStep <= prevStep) return currentVitals;
+
+  const ticks = Math.min(3, nextStep - prevStep);
+  const triage = getScenarioTriageLevel(scenario);
+  if (triage === 'YEŞİL') {
+    // Stable outpatient: subtle realistic autonomic variation only
+    const hrJitter = nextStep % 2 === 0 ? 1 : -1;
+    const boundedHr = Math.max(
+      initialVitals.hr - 3,
+      Math.min(initialVitals.hr + 3, currentVitals.hr + hrJitter)
+    );
+    return { ...currentVitals, hr: boundedHr };
+  }
+
+  const lowHr =
+    ageGroup === 'newborn' ? 110 : ageGroup === 'infant' ? 100 : ageGroup === 'child' ? 75 : 60;
+  const highHr =
+    ageGroup === 'newborn' ? 165 : ageGroup === 'infant' ? 160 : ageGroup === 'child' ? 125 : 100;
+  const lowSbp =
+    ageGroup === 'newborn' ? 60 : ageGroup === 'infant' ? 72 : ageGroup === 'child' ? 85 : 100;
+  const highSbp =
+    ageGroup === 'newborn' ? 88 : ageGroup === 'infant' ? 105 : ageGroup === 'child' ? 120 : 150;
+  const highRr =
+    ageGroup === 'newborn' ? 55 : ageGroup === 'infant' ? 40 : ageGroup === 'child' ? 28 : 20;
+
+  let hrDelta = 0;
+  let sbpDelta = 0;
+  let spo2Delta = 0;
+  let rrDelta = 0;
+  let tempDelta = 0;
+
+  if (currentVitals.hr < lowHr) {
+    if (currentVitals.hr > Math.max(30, initialVitals.hr - 10)) hrDelta = -2 * ticks;
+  } else if (currentVitals.hr > highHr) {
+    if (currentVitals.hr < Math.min(220, initialVitals.hr + 18)) hrDelta = 2 * ticks;
+  } else {
+    // Acute pain / sympathetic surge
+    if (currentVitals.hr < Math.min(highHr + 12, initialVitals.hr + 10)) hrDelta = 2 * ticks;
+  }
+
+  if (currentVitals.sbp >= highSbp) {
+    if (currentVitals.sbp < Math.min(235, initialVitals.sbp + 18)) sbpDelta = 3 * ticks;
+  } else if (currentVitals.sbp < lowSbp || scenario.initialStability <= 65) {
+    if (currentVitals.sbp > Math.max(58, initialVitals.sbp - 14)) sbpDelta = -3 * ticks;
+  } else if (nextStep % 2 === 1 && currentVitals.sbp < initialVitals.sbp + 8) {
+    // Mild sympathetic BP rise with acute distress
+    sbpDelta = 2;
+  }
+
+  if (currentVitals.spo2 < 95 && nextStep % 2 === 0) {
+    if (currentVitals.spo2 > Math.max(76, initialVitals.spo2 - 5)) spo2Delta = -1;
+  }
+
+  if (currentVitals.rr > highRr && currentVitals.rr < Math.min(55, initialVitals.rr + 6)) {
+    rrDelta = 1 * ticks;
+  }
+
+  if (currentVitals.temp >= 38.0 && nextStep % 2 === 0 && currentVitals.temp < Math.min(41.2, initialVitals.temp + 0.5)) {
+    tempDelta = 0.1;
+  }
+
+  if (hrDelta === 0 && sbpDelta === 0 && spo2Delta === 0 && rrDelta === 0 && tempDelta === 0) {
+    return currentVitals;
+  }
+
+  return applyVitalDelta(currentVitals, {
+    hr: hrDelta,
+    sbp: sbpDelta,
+    spo2: spo2Delta,
+    rr: rrDelta,
+    temp: tempDelta,
+  });
+}
+
 export const DOCTOR_RANKS: Array<{ level: number; title: string; minXp: number }> = [
   { level: 1, title: 'İntörn Hekim', minXp: 0 },
   { level: 2, title: 'Pratisyen Hekim', minXp: 350 },
@@ -316,8 +405,7 @@ export const MEDCASE_BADGES: MedCaseBadgeDef[] = [
 ];
 
 export function getMedCaseDailyLimit(proTier: ProTier): number {
-  if (proTier === 'lifetime') return MEDCASE_DAILY_LIMIT_LIFETIME;
-  if (proTier === 'subscriber') return MEDCASE_DAILY_LIMIT_SUBSCRIBER;
+  if (proTier !== 'free') return MEDCASE_DAILY_LIMIT_PRO;
   return MEDCASE_FREE_DEMO_LIMIT;
 }
 
@@ -420,17 +508,7 @@ export function getMedCaseQuotaStatus(
       }
       return { allowed: false, reason: 'upgrade_pro' };
     }
-    // 4. Subscriber tier: 1 case/day (Slot 0 open if quota remains; Slots 1 & 2 locked to Lifetime)
-    if (proTier === 'subscriber') {
-      if (slotIndex >= 1) {
-        return { allowed: false, reason: 'upgrade_lifetime' };
-      }
-      if (usedCount < limit) {
-        return { allowed: true, reason: 'ok' };
-      }
-      return { allowed: false, reason: 'upgrade_lifetime' };
-    }
-    // 5. Lifetime tier (and gift coupons): 3 cases/day across all 3 slots
+    // 4. ALL PRO users (Monthly, 6-Month, Lifetime, Existing Subscribers, Gift Coupons): full 3 cases/day!
     if (usedCount < limit) {
       return { allowed: true, reason: 'ok' };
     }
@@ -481,8 +559,8 @@ export function applyVitalDelta(
   };
 }
 
-export function clampStability(val: number): number {
-  return Math.min(100, Math.max(5, Math.round(val)));
+export function clampStability(val: number, minFloor = 0): number {
+  return Math.min(100, Math.max(minFloor, Math.round(val)));
 }
 
 export type VitalSeverity = 'normal' | 'warning' | 'critical';
@@ -512,10 +590,10 @@ export function getVitalReferenceRange(
       if (ageGroup === 'child') return '75–125';
       return '60–100';
     case 'sbp':
-      if (ageGroup === 'newborn') return '60–85 / 35–55';
-      if (ageGroup === 'infant') return '72–100 / 40–65';
-      if (ageGroup === 'child') return '85–115 / 50–75';
-      return '100–139 / 60–89';
+      if (ageGroup === 'newborn') return '60–85/35–55';
+      if (ageGroup === 'infant') return '72–100/40–65';
+      if (ageGroup === 'child') return '85–115/50–75';
+      return '100–139/60–89';
     case 'spo2':
       return '≥ %95';
     case 'rr':
@@ -659,6 +737,8 @@ export function createInitialSession(
     triggeredContraindicatedIds: [],
     suboptimalTreatmentIds: [],
     finalTreatmentId: null,
+    outcomeStatus: 'active',
+    lastVitalSnapshot: { ...scenario.initialVitals },
     events: [
       {
         id: `triage-${nowMs}`,
@@ -750,11 +830,14 @@ export function scoreMedCaseSession(
   const finalTx = scenario.treatmentOptions.find(
     (tx) => tx.id === session.finalTreatmentId
   );
-  const hitOptimalTreatment = finalTx?.outcome === 'optimal';
+  const hitOptimalTreatment =
+    session.outcomeStatus !== 'arrest' && finalTx?.outcome === 'optimal';
   const suboptimalCount = session.suboptimalTreatmentIds.length;
 
   let rawSafety = 0;
-  if (hitOptimalTreatment) {
+  if (session.outcomeStatus === 'arrest' || session.stability <= 0) {
+    rawSafety = 0;
+  } else if (hitOptimalTreatment) {
     rawSafety = 100 - suboptimalCount * 20 - (hitContraindication ? 55 : 0);
   } else if (finalTx?.outcome === 'suboptimal') {
     rawSafety = 50 - (hitContraindication ? 35 : 0);

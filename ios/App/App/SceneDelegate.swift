@@ -305,8 +305,8 @@ final class TUSStoreKitManager: NSObject, SKProductsRequestDelegate, SKPaymentTr
                                 isPro: true,
                                 cancelled: false,
                                 message: merged == "lifetime"
-                                    ? "Tebrikler! TUS Akademi Ömür Boyu PRO (Günde 3 Klinik Nöbet) açıldı."
-                                    : "Tebrikler! TUS Akademi PRO aboneliğiniz (Günde 1 Klinik Nöbet) açıldı.",
+                                    ? "Tebrikler! TUS Akademi Ömür Boyu PRO (tüm sorular ve Klinik Nöbet) açıldı."
+                                    : "Tebrikler! TUS Akademi PRO aboneliğiniz (tüm sorular ve Klinik Nöbet) açıldı.",
                                 productId: transaction.productID,
                                 proTier: merged
                             )
@@ -433,8 +433,8 @@ final class TUSStoreKitManager: NSObject, SKProductsRequestDelegate, SKPaymentTr
                     isPro: true,
                     cancelled: false,
                     message: self.proTier == "lifetime"
-                        ? "Ömür Boyu PRO satın alımınız (Günde 3 Klinik Nöbet) başarıyla geri yüklendi!"
-                        : "PRO abonelik erişiminiz (Günde 1 Klinik Nöbet) başarıyla geri yüklendi!",
+                        ? "Ömür Boyu PRO satın alımınız (tüm sorular ve Klinik Nöbet) başarıyla geri yüklendi!"
+                        : "PRO abonelik erişiminiz (tüm sorular ve Klinik Nöbet) başarıyla geri yüklendi!",
                     productId: resolved.productId,
                     proTier: self.proTier
                 )

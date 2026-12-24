@@ -61,7 +61,7 @@ export const PaywallModal: React.FC<PaywallModalProps> = ({
   isLight = true,
 }) => {
   const [selectedPlan, setSelectedPlan] = useState<PlanKey>(
-    preferredPlan || (currentProTier === 'subscriber' ? 'lifetime' : 'sixmonths')
+    preferredPlan || 'sixmonths'
   );
   const [loading, setLoading] = useState<'purchase' | 'restore' | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
@@ -70,7 +70,6 @@ export const PaywallModal: React.FC<PaywallModalProps> = ({
   const [couponCode, setCouponCode] = useState('');
   const platform = getNativePlatform();
   const isAndroid = platform === 'android';
-  const isUpgradeToLifetime = currentProTier === 'subscriber';
   const showGiftCouponOption = platform !== 'ios';
 
   const handleRedeemCoupon = () => {
@@ -95,9 +94,7 @@ export const PaywallModal: React.FC<PaywallModalProps> = ({
   useEffect(() => {
     if (isOpen) {
       setStatusMessage(null);
-      if (currentProTier === 'subscriber') {
-        setSelectedPlan('lifetime');
-      } else if (preferredPlan) {
+      if (preferredPlan) {
         setSelectedPlan(preferredPlan);
       }
       refreshNativeProPrice();
@@ -182,7 +179,7 @@ export const PaywallModal: React.FC<PaywallModalProps> = ({
       key: 'sixmonths',
       productId: PRO_SIXMONTH_PRODUCT_ID,
       title: '6 Aylık TUS Dönemi',
-      sub: `Aylık ${perMonthLabel} • Günde 1 Klinik Nöbet`,
+      sub: `Aylık ${perMonthLabel} • Tüm sorular & Klinik Nöbet dahil`,
       price: sixMonthPriceLabel,
       unit: '6 ayda bir',
       badge: `EN POPÜLER • %${savingsPct} İNDİRİM`,
@@ -192,7 +189,7 @@ export const PaywallModal: React.FC<PaywallModalProps> = ({
       key: 'monthly',
       productId: PRO_MONTHLY_PRODUCT_ID,
       title: 'Aylık Plan',
-      sub: 'İstediğin an iptal • Günde 1 Klinik Nöbet',
+      sub: 'İstediğin an iptal • Tüm sorular & Klinik Nöbet dahil',
       price: monthlyPriceLabel,
       unit: 'her ay',
       badge: 'LANSMAN ÖZEL',
@@ -202,10 +199,10 @@ export const PaywallModal: React.FC<PaywallModalProps> = ({
       key: 'lifetime',
       productId: PRO_PRODUCT_ID,
       title: 'Ömür Boyu PRO',
-      sub: 'Tek ödeme • Günde 3 Klinik Nöbet (3× Hak)',
+      sub: 'Tek ödeme • Tüm sorular & Klinik Nöbet kalıcı açık',
       price: priceLabel,
       unit: 'tek ödeme',
-      badge: '3× KLİNİK NÖBET',
+      badge: 'TEK ÖDEME',
       badgeTone: 'amber',
     },
   ];
@@ -288,9 +285,7 @@ export const PaywallModal: React.FC<PaywallModalProps> = ({
                 id="paywall-title"
                 className="text-base font-extrabold tracking-tight leading-tight truncate"
               >
-                {isUpgradeToLifetime
-                  ? 'Ömür Boyu PRO’ya Yükselt'
-                  : 'TUS Akademi PRO'}
+                TUS Akademi PRO
               </h2>
               <p
                 className={`text-[11px] font-medium leading-snug ${
@@ -362,7 +357,7 @@ export const PaywallModal: React.FC<PaywallModalProps> = ({
         >
           {[
             `${totalFmt}+ soru & spot • 11 TUS dersi sınırsız`,
-            'Klinik Nöbet oyunu: Abone 1/gün • Ömür Boyu 3/gün',
+            'Klinik Nöbet: 50 canlı monitörlü vaka (günde 3 nöbet)',
             '2019–2025 ikizler, denemeler & %100 çevrimdışı',
           ].map((line) => (
             <div key={line} className="flex items-center gap-2">
@@ -375,15 +370,12 @@ export const PaywallModal: React.FC<PaywallModalProps> = ({
         {/* Strict 1:1 StoreKit Plan Selector */}
         <div className="space-y-2">
           {plans.map((plan) => {
-            const isCurrentSub =
-              isUpgradeToLifetime && plan.key !== 'lifetime';
             const selected = selectedPlan === plan.key;
-            const available = isPlanAvailable(plan.productId) && !isCurrentSub;
+            const available = isPlanAvailable(plan.productId);
             return (
               <button
                 key={plan.key}
                 type="button"
-                disabled={isCurrentSub}
                 onClick={() => {
                   triggerHaptic('selection');
                   setSelectedPlan(plan.key);
@@ -408,18 +400,7 @@ export const PaywallModal: React.FC<PaywallModalProps> = ({
                     <span className="text-xs sm:text-[13px] font-extrabold">
                       {plan.title}
                     </span>
-                    {isCurrentSub && (
-                      <span
-                        className={`px-1.5 py-0.5 rounded-md text-[9.5px] font-extrabold ${
-                          isLight
-                            ? 'bg-blue-100 text-blue-700'
-                            : 'bg-blue-500/20 text-blue-300'
-                        }`}
-                      >
-                        Abonelik (1/gün)
-                      </span>
-                    )}
-                    {!isCurrentSub && plan.badge && available && (
+                    {plan.badge && available && (
                       <span
                         className={`px-1.5 py-0.5 rounded-md text-[9.5px] font-extrabold tracking-wide ${
                           plan.badgeTone === 'emerald'
@@ -436,7 +417,7 @@ export const PaywallModal: React.FC<PaywallModalProps> = ({
                         {plan.badge}
                       </span>
                     )}
-                    {!isCurrentSub && !available && (
+                    {!available && (
                       <span
                         className={`px-1.5 py-0.5 rounded-md text-[9.5px] font-extrabold ${
                           isLight

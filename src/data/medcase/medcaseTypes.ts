@@ -23,7 +23,11 @@ export type MedCasePhase =
   | 'anamnesis'
   | 'exam'
   | 'tests'
-  | 'decision';
+  | 'diagnosis'
+  | 'treatment'
+  | 'decision'; // legacy compatibility alias
+
+export type MedCaseOutcomeStatus = 'active' | 'stabilized' | 'arrest';
 
 export type MedCaseVisualStyle = 'pixel' | '3d';
 
@@ -165,6 +169,9 @@ export interface ActiveMedCaseSession {
   triggeredContraindicatedIds: string[];
   suboptimalTreatmentIds: string[];
   finalTreatmentId: string | null;
+  outcomeStatus?: MedCaseOutcomeStatus;
+  lastVitalSnapshot?: PatientVitals;
+  lastVitalChangedAtMs?: number;
   events: MedCaseTimelineEvent[];
 }
 

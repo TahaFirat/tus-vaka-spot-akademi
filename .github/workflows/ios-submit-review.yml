@@ -11,6 +11,18 @@ on:
         description: 'Submit to Apple App Review immediately'
         type: boolean
         default: true
+      min_build_number:
+        description: 'Minimum iOS build number to wait for (e.g. 27 so stale builds are skipped)'
+        required: false
+        default: '0'
+      replace_waiting_review:
+        description: 'Cancel an existing WAITING_FOR_REVIEW submission to swap in the newer build'
+        type: boolean
+        default: true
+      skip_screenshots:
+        description: 'Keep already-uploaded COMPLETE screenshots without re-uploading'
+        type: boolean
+        default: false
 
 jobs:
   submit-app-store-review:
@@ -23,6 +35,9 @@ jobs:
       APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID || 'c4346abc-087b-4e87-a020-6737592faa26' }}
       TARGET_VERSION: ${{ inputs.version_string || '1.7.0' }}
       DO_SUBMIT: ${{ inputs.submit_for_review }}
+      MIN_BUILD_NUM: ${{ inputs.min_build_number || '0' }}
+      REPLACE_WAITING: ${{ inputs.replace_waiting_review }}
+      SKIP_SCREENSHOTS: ${{ inputs.skip_screenshots }}
 
     steps:
       - name: 1. Checkout Repository
@@ -47,6 +62,9 @@ jobs:
           BUNDLE_ID = "com.tus.akademi"
           TARGET_VER = os.environ.get("TARGET_VERSION", "1.7.0").strip()
           DO_SUBMIT = os.environ.get("DO_SUBMIT", "true").lower() == "true"
+          MIN_BUILD_NUM = int(os.environ.get("MIN_BUILD_NUM", "0") or "0")
+          REPLACE_WAITING = os.environ.get("REPLACE_WAITING", "true").lower() == "true"
+          SKIP_SCREENSHOTS = os.environ.get("SKIP_SCREENSHOTS", "false").lower() == "true"
 
           key_id = os.environ["APP_STORE_CONNECT_KEY_ID"].strip()
           issuer_id = os.environ["APP_STORE_CONNECT_ISSUER_ID"].strip()
@@ -82,9 +100,9 @@ jobs:
           app_id = apps[0]["id"]
           print(f"Found App: {apps[0]['attributes'].get('name')} (ID={app_id})")
 
-          # 2. Wait for latest v1.7.0 build to finish processing (VALID)
+          # 2. Wait for latest v1.7.0 build (>= MIN_BUILD_NUM) to finish processing (VALID)
           target_build = None
-          for attempt in range(24):
+          for attempt in range(40):
               st, b_res = api(
                   "GET",
                   "/builds",
@@ -106,20 +124,26 @@ jobs:
                   prv_ver = included_prv.get(prv_id, "")
                   pstate = attrs.get("processingState")
                   bver = attrs.get("version")
+                  try:
+                      bver_int = int(re.sub(r"\D", "", str(bver)) or "0")
+                  except Exception:
+                      bver_int = 0
                   if attempt == 0:
                       print(f"  Build id={b['id']} marketing={prv_ver} build#={bver} state={pstate} enc={attrs.get('usesNonExemptEncryption')}")
-                  if prv_ver == TARGET_VER:
+                  if prv_ver == TARGET_VER and bver_int >= MIN_BUILD_NUM:
                       if pstate == "VALID":
                           target_build = b
                           break
                       elif pstate == "PROCESSING":
-                          print(f"  [Poll {attempt+1}/24] Build {TARGET_VER} ({bver}) still PROCESSING...")
+                          print(f"  [Poll {attempt+1}/40] Build {TARGET_VER} (#{bver}) still PROCESSING...")
               if target_build:
                   break
+              if attempt > 0 and attempt % 4 == 0:
+                  print(f"  [Poll {attempt+1}/40] Waiting for Build {TARGET_VER} (>= #{MIN_BUILD_NUM}) to appear/process...")
               time.sleep(15)
 
           if not target_build:
-              sys.exit(f"No VALID build found for marketing version {TARGET_VER} after polling!")
+              sys.exit(f"No VALID build found for marketing version {TARGET_VER} (>= #{MIN_BUILD_NUM}) after polling!")
 
           build_id = target_build["id"]
           print(f"Using VALID Build: id={build_id} build#={target_build['attributes'].get('version')}")
@@ -139,23 +163,54 @@ jobs:
               )
               print(f"Set Export Compliance usesNonExemptEncryption=False -> HTTP {st}")
 
-          # 3. Inspect existing App Store Versions & reuse editable draft or create 1.7.0
-          st, v_res = api(
-              "GET",
-              f"/apps/{app_id}/appStoreVersions",
-              params={"filter[platform]": "IOS", "limit": 10},
-          )
-          versions = v_res.get("data", [])
+          # 3. Inspect existing App Store Versions & swap build if WAITING_FOR_REVIEW (when REPLACE_WAITING=true)
+          def fetch_versions():
+              _, vr = api("GET", f"/apps/{app_id}/appStoreVersions", params={"filter[platform]": "IOS", "limit": 10})
+              return vr.get("data", [])
+
+          versions = fetch_versions()
           editable_states = {"PREPARE_FOR_SUBMISSION", "DEVELOPER_REJECTED", "REJECTED", "METADATA_REJECTED", "INVALID_BINARY"}
           version_obj = None
+          waiting_version_obj = None
           for v in versions:
               va = v["attributes"]
               print(f"  Existing Version: {va.get('versionString')} | state={va.get('appStoreState')} | id={v['id']}")
-              if va.get("versionString") == TARGET_VER and va.get("appStoreState") in {"WAITING_FOR_REVIEW", "IN_REVIEW"}:
-                  print(f"Version {TARGET_VER} is ALREADY in {va.get('appStoreState')}!")
+              if va.get("versionString") == TARGET_VER and va.get("appStoreState") == "IN_REVIEW":
+                  print(f"Version {TARGET_VER} is ALREADY IN_REVIEW with Apple — refusing to interrupt active human review!")
                   sys.exit(0)
+              if va.get("versionString") == TARGET_VER and va.get("appStoreState") == "WAITING_FOR_REVIEW":
+                  waiting_version_obj = v
               if va.get("appStoreState") in editable_states and version_obj is None:
                   version_obj = v
+
+          if waiting_version_obj and not version_obj:
+              if not REPLACE_WAITING:
+                  print(f"Version {TARGET_VER} is ALREADY in WAITING_FOR_REVIEW (REPLACE_WAITING=false).")
+                  sys.exit(0)
+              print(f"Version {TARGET_VER} is WAITING_FOR_REVIEW -> Canceling pending reviewSubmission to swap in newer Build #{target_build['attributes'].get('version')}...")
+              _, rs_cur = api("GET", f"/apps/{app_id}/reviewSubmissions", params={"filter[platform]": "IOS", "limit": 10})
+              for sub in rs_cur.get("data", []):
+                  s_state = sub["attributes"].get("state")
+                  if s_state in {"WAITING_FOR_REVIEW", "READY_FOR_REVIEW", "UNRESOLVED_ISSUES"}:
+                      st_c, _ = api(
+                          "PATCH",
+                          f"/reviewSubmissions/{sub['id']}",
+                          body={"data": {"type": "reviewSubmissions", "id": sub["id"], "attributes": {"canceled": True}}},
+                          ok=(200, 204, 409),
+                      )
+                      print(f"  Canceled reviewSubmission {sub['id']} ({s_state}) -> HTTP {st_c}")
+              for _wait in range(10):
+                  time.sleep(3)
+                  versions = fetch_versions()
+                  for v in versions:
+                      if v["id"] == waiting_version_obj["id"] and v["attributes"].get("appStoreState") in editable_states:
+                          version_obj = v
+                          print(f"  Version {TARGET_VER} returned to editable state: {v['attributes'].get('appStoreState')}")
+                          break
+                  if version_obj:
+                      break
+              if not version_obj:
+                  sys.exit("Could not return WAITING_FOR_REVIEW version to editable state in time!")
 
           if version_obj:
               ver_id = version_obj["id"]
@@ -213,24 +268,25 @@ jobs:
 
           # 5. Update Localizations (whatsNew + promotionalText) & Upload 6 New iPhone 6.9"/6.7" Screenshots
           WHATS_NEW_TR = (
-              "YENİ: KLİNİK NÖBET — GERÇEK HASTA BAŞINDA VAKA ÇÖZME OYUNU!\n"
+              "YENİ: KLİNİK NÖBET — 5 ADIMLI CANLI HASTA BAŞI VAKA OYUNU!\n"
               "• 50 Klinik TUS Vakası: Dahiliye, Pediatri, Cerrahi, Kadın Doğum ve tüm küçük stajlar (Göz, KBB, Psikiyatri, Dermatoloji, Hematoloji, Romatoloji).\n"
-              "• 26 Benzersiz Piksel-Art Hasta Karakteri ve semptoma özel hasta başı sahnesi.\n"
-              "• Canlı Başucu Monitörü: PALS / AHA yaşa özel vital eşikleri, OAB (MAP), canlı EKG izi ve kontrendikasyon (Kırmızı Bayrak) alarmları.\n"
-              "• Bugünün Vakası: Her gece 00:00'da yenilenen odaklı günlük nöbet akışı.\n"
+              "• Net 5 Adımlı Akış: 1. Öykü → 2. Muayene → 3. Tetkik → 4. Tanı → 5. Acil Müdahale ve yapılandırılmış Hasta Dosyası.\n"
+              "• Canlı Değişen Başucu Monitörü: Gerçek nabız salınımı, zamanla fizyolojik vital gidişi, canlı EKG izi ve tedavi sonrası anlık stabilizasyon yanıtı.\n"
+              "• Tüm PRO planlarda (Aylık, 6 Aylık ve Ömür Boyu) her gün 3 Klinik Nöbet vakası eksiksiz dahil!\n"
               "• Yeni iOS 26 Menü Tasarımı: Ferah kayan mod şeridi (Akademi • Odak • Nöbet) ve yüzen cam alt menü."
           )
           PROMO_TR = (
-              "Yeni Klinik Nöbet ile 50 gerçekçi TUS vakasında tanı koy, canlı EKG & monitörü izle ve müdahale et!"
+              "Yeni 5 adımlı Klinik Nöbet ile 50 gerçekçi TUS vakasında canlı monitörü izle, tanı koy ve hastayı stabilize et!"
           )
           WHATS_NEW_EN = (
-              "NEW: KLINIK NOBET — INTERACTIVE CLINICAL CASE SIMULATION FOR TUS EXAM PREP!\n"
+              "NEW: KLINIK NOBET — 5-STEP LIVE CLINICAL CASE SIMULATION FOR TUS EXAM PREP!\n"
               "• 50 clinically verified TUS exam cases across Internal Medicine, Pediatrics, Surgery, OB/GYN & subspecialties.\n"
-              "• 26 unique cozy pixel-art patient characters and live bedside monitor with age-stratified PALS/AHA vitals & ECG.\n"
-              "• Daily refreshing clinical case flow plus a redesigned floating glass navigation bar."
+              "• Clean 5-step clinical workflow (History -> Exam -> Tests -> Diagnosis -> Emergency Treatment) + structured Patient File.\n"
+              "• Dynamic bedside monitor with live ECG, physiological vital evolution, and instant post-treatment stabilization response.\n"
+              "• Included equally across all PRO plans (Monthly, 6-Month, and Lifetime — 3 daily cases)."
           )
           PROMO_EN = (
-              "Practice 50 interactive clinical cases with live vitals, ECG & instant medical exam debriefs — 100% offline!"
+              "Practice 50 interactive 5-step clinical cases with live vitals, ECG & instant stabilization feedback — 100% offline!"
           )
 
           st, loc_res = api("GET", f"/appStoreVersions/{ver_id}/appStoreVersionLocalizations")
@@ -378,21 +434,23 @@ jobs:
               )
               print(f"Updated localization {locale} ({loc_id}) whatsNew/promo -> HTTP {st_l}")
 
-              if img_files:
+              if img_files and not SKIP_SCREENSHOTS:
                   # Try native 1320x2868 in APP_IPHONE_67 first; fallback cleanly to 1290x2796 if Apple expects 6.7" pixels
                   ok_up = upload_screenshot_set(loc_id, "APP_IPHONE_67", img_files, resize_to=None)
                   if not ok_up:
                       print(f"Retrying APP_IPHONE_67 with 1290x2796 exact 6.7-inch dimensions for {locale}...")
                       upload_screenshot_set(loc_id, "APP_IPHONE_67", img_files, resize_to=(1290, 2796))
+              elif SKIP_SCREENSHOTS:
+                  print(f"SKIP_SCREENSHOTS=true -> preserving already-uploaded COMPLETE screenshots for {locale}.")
 
           # 6. Update App Review Information Notes for Fastest Possible Apple Approval
           REVIEW_NOTES = (
               "Hello Apple App Review Team,\n\n"
-              "Thank you for reviewing TUS Akademi v1.7.0! Key notes to make your review quick and seamless:\n"
+              "Thank you for reviewing TUS Akademi v1.7.0! Key notes for a quick, smooth review:\n"
               "1. Educational Purpose Only (Guideline 1.4.1): TUS Akademi and the new 'Klinik Nobet' (Clinical Shift) mode are strictly medical-exam (Turkish TUS residency exam) study simulations for medical students and physicians. They do not diagnose, treat, or provide real-patient clinical advice.\n"
-              "2. No Account / No Login Required & 100% Offline: All study banks and Klinik Nobet work immediately on launch without login.\n"
-              "3. How to Test Klinik Nobet (New in v1.7.0): Tap 'Nobet' in the top segmented bar -> tap 'Al' on today's case. One full interactive clinical case demo is immediately playable for free (history taking, physical exam, diagnostic tests, live vital monitor/ECG, diagnosis & treatment decision, TUS debrief).\n"
-              "4. In-App Purchases (StoreKit 2): Subscriptions (com.tus.akademi.pro.monthly, com.tus.akademi.pro.sixmonths -> 1 daily Klinik Nobet case + full question bank) and Lifetime non-consumable (com.tus.akademi.pro.lifetime -> up to 3 daily Klinik Nobet cases + full bank). 'Restore Purchases', Privacy Policy, and Terms of Use (EULA) links are clearly visible on the Paywall screen.\n\n"
+              "2. No Account / No Login Required & 100% Offline: All question banks and Klinik Nobet work immediately on launch without login.\n"
+              "3. How to Test Klinik Nobet (New in v1.7.0): Tap 'Nobet' in the top segmented bar -> tap 'Al' on today's case. One full 5-step interactive clinical case demo is immediately playable for free (1. History -> 2. Exam -> 3. Tests -> 4. Diagnosis -> 5. Emergency Treatment, with live bedside monitor/ECG, structured Patient File, live vital stabilization response, and TUS debrief).\n"
+              "4. In-App Purchases (StoreKit 2): Monthly Subscription (com.tus.akademi.pro.monthly), 6-Month Subscription (com.tus.akademi.pro.sixmonths), and Lifetime Non-Consumable (com.tus.akademi.lifetime.pro) ALL unlock identical full access (3 daily Klinik Nobet cases + full 30,000+ TUS question & pearl bank). 'Restore Purchases', Privacy Policy, and Terms of Use (EULA) links are clearly visible on the Paywall screen.\n\n"
               "Thank you!"
           )
           st_rd, rd_res = api("GET", f"/appStoreVersions/{ver_id}/appStoreReviewDetail", ok=(200, 404))

@@ -9,6 +9,7 @@ import {
 } from '../src/data/medcase';
 import {
   applyDelayDeterioration,
+  applyTimeCourseVitalDrift,
   applyVitalDelta,
   calculateMAP,
   clampStability,
@@ -287,7 +288,7 @@ function runAudit() {
   assert(getVitalSeverity('sbp', 72, 'child') === 'critical', 'Child SBP 72 shock must be critical', errors);
   assert(getVitalSeverity('sbp', 82, 'adult') === 'critical', 'Adult SBP 82 shock must be critical', errors);
   assert(calculateMAP(120, 80) === 93, 'MAP(120/80) must be 93', errors);
-  assert(clampStability(-20) === 5, 'Stability floor must be 5', errors);
+  assert(clampStability(-20) === 0, 'Stability floor must allow 0% Mavi Kod arrest', errors);
 
   // Live ECG adaptation, clinical trend direction, hypertensive delay & deterministic shuffle
   assert(resolveLiveEcgRhythm('svt', 192, 'adult') === 'svt', 'SVT at 192 must remain svt', errors);
@@ -388,12 +389,12 @@ function runAudit() {
   assert(!freeUsed.getSlotAccess(0, slate[0].id).allowed, 'free demo after use must lock', errors);
 
   const subFresh = getMedCaseQuotaStatus(DEFAULT_MEDCASE_STATE, 'subscriber', today);
-  assert(subFresh.limit === 1, 'subscriber limit must be 1', errors);
-  assert(subFresh.getSlotAccess(0, slate[0].id).allowed, 'subscriber slot 0 allowed', errors);
+  assert(subFresh.limit === 3 && subFresh.remaining === 3, 'subscriber limit must be unified to 3', errors);
   assert(
-    !subFresh.getSlotAccess(1, slate[1].id).allowed &&
-      subFresh.getSlotAccess(1, slate[1].id).reason === 'upgrade_lifetime',
-    'subscriber slot 1 must require lifetime',
+    subFresh.getSlotAccess(0, slate[0].id).allowed &&
+      subFresh.getSlotAccess(1, slate[1].id).allowed &&
+      subFresh.getSlotAccess(2, slate[2].id).allowed,
+    'subscriber must access all 3 slots identically to lifetime PRO',
     errors
   );
   const subResume = getMedCaseQuotaStatus(
@@ -411,23 +412,43 @@ function runAudit() {
     {
       ...DEFAULT_MEDCASE_STATE,
       highestSeenDate: today,
-      dailyStartedCaseIdsByDate: { [today]: [slate[0].id] },
+      dailyStartedCaseIdsByDate: { [today]: [slate[0].id, slate[1].id, slate[2].id] },
     },
     'subscriber',
     '2026-12-25'
   );
-  assert(subNextDay.remaining === 1, 'subscriber quota must reset next day', errors);
+  assert(subNextDay.remaining === 3, 'subscriber quota must reset to 3 next day', errors);
 
   const subBackdated = getMedCaseQuotaStatus(
     {
       ...DEFAULT_MEDCASE_STATE,
       highestSeenDate: '2026-12-25',
-      dailyStartedCaseIdsByDate: { '2026-12-25': [slate[0].id] },
+      dailyStartedCaseIdsByDate: { '2026-12-25': [slate[0].id, slate[1].id, slate[2].id] },
     },
     'subscriber',
     '2026-12-24'
   );
   assert(subBackdated.remaining === 0, 'clock rollback must NOT reset quota', errors);
+
+  // Verify live physiological time-course vital drift across all 50 scenarios
+  for (const sc of ALL_MEDCASE_SCENARIOS) {
+    const ag = getPatientAgeGroup(sc.patientProfile.ageLabel);
+    const drifted = applyTimeCourseVitalDrift(sc.initialVitals, sc.initialVitals, sc, 0, 9, ag);
+    assert(drifted.sbp - drifted.dbp >= 14, `${sc.code}: time-drift pulse pressure invariant broken`, errors);
+    assert(drifted.hr >= 25 && drifted.hr <= 230, `${sc.code}: time-drift HR out of bounds`, errors);
+    assert(drifted.spo2 >= 50 && drifted.spo2 <= 100, `${sc.code}: time-drift SpO2 out of bounds`, errors);
+    if (getScenarioTriageLevel(sc) !== 'YEŞİL') {
+      const anyChanged =
+        drifted.hr !== sc.initialVitals.hr ||
+        drifted.sbp !== sc.initialVitals.sbp ||
+        drifted.spo2 !== sc.initialVitals.spo2 ||
+        drifted.rr !== sc.initialVitals.rr ||
+        drifted.temp !== sc.initialVitals.temp;
+      assert(anyChanged, `${sc.code}: acute case vitals must visibly evolve over 9 clinical minutes`, errors);
+    }
+  }
+  assert(clampStability(-10, 0) === 0, 'clampStability must support 0% Mavi Kod arrest', errors);
+  assert(clampStability(-10, 10) === 10, 'clampStability workup floor must hold at 10%', errors);
 
   const lifeFresh = getMedCaseQuotaStatus(DEFAULT_MEDCASE_STATE, 'lifetime', today);
   assert(lifeFresh.limit === 3 && lifeFresh.remaining === 3, 'lifetime limit must be 3', errors);

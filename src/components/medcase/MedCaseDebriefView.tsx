@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import {
   AlertTriangle,
+  ArrowLeft,
   Award,
   CheckCircle2,
   Crown,
@@ -36,7 +37,7 @@ interface MedCaseDebriefViewProps {
   nextExtraSlotLabel?: string | null;
   onStartNextExtra?: () => void;
   onBackToLobby: () => void;
-  onUpgradeLifetime: () => void;
+  onOpenPaywall?: () => void;
 }
 
 export const MedCaseDebriefView: React.FC<MedCaseDebriefViewProps> = ({
@@ -50,12 +51,13 @@ export const MedCaseDebriefView: React.FC<MedCaseDebriefViewProps> = ({
   nextExtraSlotLabel = null,
   onStartNextExtra,
   onBackToLobby,
-  onUpgradeLifetime,
+  onOpenPaywall,
 }) => {
   const [sharedOk, setSharedOk] = useState(false);
   const rank = getDoctorRank(totalXp);
   const s = attempt.scores;
   const avatarSrc = getPatientAvatarPath(resolvePatientAvatarKey(scenario));
+  const wasArrest = attempt.finalStability <= 0;
 
   const gradeBadgeStyle =
     s.grade === 'S'
@@ -95,6 +97,35 @@ export const MedCaseDebriefView: React.FC<MedCaseDebriefViewProps> = ({
 
   return (
     <div className="space-y-3 pb-6">
+      {/* Clean Distraction-Free Top Return Bar */}
+      <div className="flex items-center justify-between gap-2">
+        <button
+          type="button"
+          onClick={() => {
+            triggerHaptic('light');
+            onBackToLobby();
+          }}
+          className={`game-tactile h-9 px-3 rounded-xl border border-b-2 text-xs font-extrabold inline-flex items-center gap-1.5 ${
+            isLight
+              ? 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+              : 'bg-white/8 border-white/12 text-slate-200 hover:bg-white/12'
+          }`}
+        >
+          <ArrowLeft className="w-3.5 h-3.5" />
+          <span>Triyaja Dön</span>
+        </button>
+
+        <span
+          className={`text-[11px] font-extrabold px-2.5 py-1 rounded-xl border ${
+            isLight
+              ? 'bg-white border-slate-200 text-slate-600'
+              : 'bg-white/6 border-white/10 text-slate-300'
+          }`}
+        >
+          {isReviewMode ? 'Arşiv Karnesi' : 'Vaka Karnesi'} • {scenario.code}
+        </span>
+      </div>
+
       {/* Hero Scorecard */}
       <div className={`rounded-3xl border p-4 space-y-4 ${cardSurface}`}>
         <div className="flex items-center justify-between gap-3">
@@ -113,7 +144,7 @@ export const MedCaseDebriefView: React.FC<MedCaseDebriefViewProps> = ({
                     ? isLight
                       ? 'text-blue-600'
                       : 'text-blue-400'
-                    : s.hitContraindication || attempt.finalStability < 55
+                    : wasArrest || s.hitContraindication || attempt.finalStability < 55
                     ? isLight
                       ? 'text-rose-600'
                       : 'text-rose-400'
@@ -128,6 +159,8 @@ export const MedCaseDebriefView: React.FC<MedCaseDebriefViewProps> = ({
               >
                 {isReviewMode
                   ? 'Arşiv'
+                  : wasArrest
+                  ? 'Mavi Kod • Hasta Arrest Oldu'
                   : s.hitContraindication || attempt.finalStability < 55
                   ? 'Komplikasyonla Yoğun Bakıma Alındı'
                   : attempt.finalStability >= 70
@@ -348,7 +381,7 @@ export const MedCaseDebriefView: React.FC<MedCaseDebriefViewProps> = ({
         </div>
       </div>
 
-      {/* Collapsible 5-Option Differential Table (Keeps Victory Screen Clean!) */}
+      {/* Collapsible 5-Option Differential Table */}
       <details className={`rounded-2xl border p-3.5 group ${cardSurface}`}>
         <summary className="text-xs font-extrabold cursor-pointer list-none flex items-center justify-between">
           <span>Ayırıcı Tanı Özeti (5 Şık)</span>
@@ -387,34 +420,34 @@ export const MedCaseDebriefView: React.FC<MedCaseDebriefViewProps> = ({
         </div>
       </details>
 
-      {/* Subscriber Upgrade Banner */}
-      {proTier === 'subscriber' && (
+      {/* Free Demo Post-Case Soft PRO Prompt (Shown ONLY for free users — NEVER for PRO subscribers!) */}
+      {proTier === 'free' && onOpenPaywall && (
         <button
           type="button"
           onClick={() => {
             triggerHaptic('medium');
-            onUpgradeLifetime();
+            onOpenPaywall();
           }}
-          className="w-full rounded-2xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-white p-3.5 text-left flex items-center justify-between gap-3 shadow-md shadow-amber-500/20 transition"
+          className="w-full rounded-2xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white p-3.5 text-left flex items-center justify-between gap-3 shadow-md shadow-blue-600/20 transition"
         >
           <div className="flex items-center gap-2.5 min-w-0">
             <Crown className="w-5 h-5 shrink-0" />
             <div>
               <div className="text-xs font-extrabold">
-                Ömür Boyu PRO ile Günde 3 Klinik Vaka!
+                TUS Akademi PRO ile Her Gün 3 Klinik Vaka!
               </div>
               <div className="text-[11px] opacity-90 font-semibold">
-                Bugün kilitli olan 2 vakayı daha anında aç
+                Tüm abonelik ve Ömür Boyu PRO planlarına dahil
               </div>
             </div>
           </div>
           <span className="px-2.5 py-1 rounded-xl bg-white/20 text-[11px] font-extrabold shrink-0">
-            Yükselt
+            PRO Aç
           </span>
         </button>
       )}
 
-      {/* Optional "+1 Ek Vaka" Button for Lifetime Users (Anti-fatigue opt-in!) */}
+      {/* Optional "+1 Ek Vaka" Button for ALL PRO Users (Monthly, 6-Month & Lifetime!) */}
       {!isReviewMode && nextExtraSlotLabel && onStartNextExtra && (
         <button
           type="button"

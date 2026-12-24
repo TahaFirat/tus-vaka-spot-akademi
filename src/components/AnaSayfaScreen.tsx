@@ -547,10 +547,8 @@ export const AnaSayfaScreen: React.FC<AnaSayfaScreenProps> = React.memo(
                 }`}
               >
                 Lv.{medcaseSummary.rank.level} {medcaseSummary.rank.title} •{' '}
-                {proTier === 'lifetime'
-                  ? 'Günde 3 vaka açık'
-                  : proTier === 'subscriber'
-                  ? 'Günde 1 vaka (Ömür Boyu: 3)'
+                {proTier !== 'free'
+                  ? 'Günde 3 vaka açık • PRO'
                   : 'Canlı monitörlü acil vaka oyunu'}
               </div>
             </div>

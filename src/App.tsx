@@ -32,6 +32,7 @@ import {
   PRO_SIXMONTH_PRODUCT_ID,
   ProTier,
   loadPersistedProTier,
+  loadPersistedProTierSync,
   mergeProTiers,
   normalizeProTier,
   notifyNativeAppReady,
@@ -102,9 +103,12 @@ export const App: React.FC = () => {
   const [focusedPearlId, setFocusedPearlId] = useState<string | null>(null);
   const [openedFromWidget, setOpenedFromWidget] = useState<boolean>(false);
 
-  const [proTier, setProTier] = useState<ProTier>(() =>
-    hasRedeemedGiftCoupon() ? 'lifetime' : 'free'
-  );
+  const [proTier, setProTier] = useState<ProTier>(() => {
+    const persisted = loadPersistedProTierSync();
+    return hasRedeemedGiftCoupon()
+      ? mergeProTiers(persisted, 'lifetime')
+      : persisted;
+  });
   const isPro = proTier !== 'free';
   const [selectedBranchForTopics, setSelectedBranchForTopics] =
     useState<TusBranchId | null>(null);
@@ -763,7 +767,8 @@ export const App: React.FC = () => {
           : 'bg-[#0A0E17] text-slate-100'
       }`}
     >
-      {/* Option A: Apple / iOS 26 Ferah Sabit Üst Bar (Mobilde 2 Ferah Satır, Masaüstünde Tek Temiz Satır) */}
+      {/* Option A: Apple / iOS 26 Ferah Sabit Üst Bar (Aktif Klinik Nöbet oyununda gizlenir -> sıfır kalabalık!) */}
+      {!(isNobetMode && nobetInPlay) && (
       <header
         className={`shrink-0 z-30 pt-safe border-b backdrop-blur-2xl transition-colors ${
           isLightMode
@@ -1088,14 +1093,17 @@ export const App: React.FC = () => {
           </div>
         </div>
       </header>
+      )}
 
       {/* Bağımsız, Akıcı Dikey Kaydırma Alanı (Üst Bar & Alt Nav Bar Sabit Kalır, İçerik Asla Arkada Kalmaz) */}
       <main
         id="app-scroll-container"
-        className="flex-1 min-h-0 w-full app-scroll-viewport"
+        className={`flex-1 min-h-0 w-full app-scroll-viewport ${
+          isNobetMode && nobetInPlay ? 'pt-safe' : ''
+        }`}
       >
         <div className="max-w-4xl w-full mx-auto px-3 sm:px-5 pt-2 sm:pt-3 pb-5 sm:pb-8">
-        {!isOdakMode && isPro && proBannerVisible && (
+        {!isOdakMode && !(isNobetMode && nobetInPlay) && isPro && proBannerVisible && (
           <div
             className={`rounded-2xl border px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs ${
               isLightMode
@@ -1107,27 +1115,10 @@ export const App: React.FC = () => {
               <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
               <span className="font-semibold">
                 <strong>{proTier === 'lifetime' ? 'Ömür Boyu PRO' : 'PRO Aktif'}:</strong>{' '}
-                {TOTAL_INTERACTIVE_TUS_ITEMS.toLocaleString('tr-TR')}+ soru açık •{' '}
-                {proTier === 'lifetime'
-                  ? 'Günde 3 Klinik Nöbet'
-                  : 'Günde 1 Klinik Nöbet'}
+                {TOTAL_INTERACTIVE_TUS_ITEMS.toLocaleString('tr-TR')}+ soru ve Klinik Nöbet (günde 3 vaka) açık.
               </span>
             </div>
             <div className="flex items-center gap-1.5 shrink-0">
-              {proTier === 'subscriber' && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    handleOpenPaywall(
-                      'Ömür Boyu PRO’ya geçerek günde 3 Klinik Nöbet vakası aç!',
-                      'lifetime'
-                    )
-                  }
-                  className="px-2 py-1 rounded-lg bg-amber-500 text-white text-[10.5px] font-extrabold whitespace-nowrap"
-                >
-                  3/gün Aç
-                </button>
-              )}
               <button
                 type="button"
                 onClick={() => setProBannerVisible(false)}

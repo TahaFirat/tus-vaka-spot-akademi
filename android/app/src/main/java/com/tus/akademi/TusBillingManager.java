@@ -403,8 +403,8 @@ public class TusBillingManager implements PurchasesUpdatedListener {
                     setProTierPersisted(mergedTier);
                     notifyProStatus(true, false,
                         "lifetime".equals(mergedTier)
-                            ? "Bu paket hesabınızda zaten aktif! Ömür Boyu PRO (Günde 3 Klinik Nöbet) açıldı."
-                            : "Bu abonelik Google Play hesabınızda zaten aktif! Erişiminiz açıldı.",
+                            ? "Bu paket hesabınızda zaten aktif! Ömür Boyu PRO (tüm sorular ve Klinik Nöbet) açıldı."
+                            : "Bu abonelik Google Play hesabınızda zaten aktif! PRO erişiminiz açıldı.",
                         targetId, mergedTier);
                 } else if (code != BillingClient.BillingResponseCode.OK) {
                     if (code == BillingClient.BillingResponseCode.USER_CANCELED) {
@@ -452,8 +452,8 @@ public class TusBillingManager implements PurchasesUpdatedListener {
                 activity.triggerNativeHaptic("success");
                 notifyProStatus(true, false,
                     "lifetime".equals(mergedTier)
-                        ? "Tebrikler! TUS Akademi Ömür Boyu PRO (Günde 3 Klinik Nöbet) erişiminiz açıldı."
-                        : "Tebrikler! TUS Akademi PRO aboneliğiniz (Günde 1 Klinik Nöbet) açıldı.",
+                        ? "Tebrikler! TUS Akademi Ömür Boyu PRO (tüm sorular ve Klinik Nöbet) erişiminiz açıldı."
+                        : "Tebrikler! TUS Akademi PRO aboneliğiniz (tüm sorular ve Klinik Nöbet) erişiminiz açıldı.",
                     unlockedPid, mergedTier);
             } else if (pendingAny) {
                 notifyProStatus(isProUnlockedPersisted(), false, "Ödeme onayı bekleniyor. Google Play onayladığında erişiminiz otomatik açılacaktır.");

@@ -18,8 +18,9 @@ export const PRO_TIER_STORAGE_KEY = 'tus_akademi_pro_tier_v1';
 export type ProTier = 'free' | 'subscriber' | 'lifetime';
 
 export const MEDCASE_FREE_DEMO_LIMIT = 1;
-export const MEDCASE_DAILY_LIMIT_SUBSCRIBER = 1;
-export const MEDCASE_DAILY_LIMIT_LIFETIME = 3;
+export const MEDCASE_DAILY_LIMIT_PRO = 3;
+export const MEDCASE_DAILY_LIMIT_SUBSCRIBER = MEDCASE_DAILY_LIMIT_PRO;
+export const MEDCASE_DAILY_LIMIT_LIFETIME = MEDCASE_DAILY_LIMIT_PRO;
 
 export function resolveProTierFromProductId(productId?: string | null): ProTier {
   if (!productId) return 'free';
@@ -134,7 +135,7 @@ export async function savePersistedProStatus(unlocked: boolean): Promise<void> {
   }
 }
 
-export async function loadPersistedProTier(): Promise<ProTier> {
+export function loadPersistedProTierSync(): ProTier {
   try {
     if (typeof window !== 'undefined') {
       const storedTier = localStorage.getItem(PRO_TIER_STORAGE_KEY);
@@ -143,6 +144,9 @@ export async function loadPersistedProTier(): Promise<ProTier> {
         storedTier === 'subscriber' ||
         storedTier === 'free'
       ) {
+        if (storedTier === 'free' && localStorage.getItem(PRO_STORAGE_KEY) === 'true') {
+          return 'subscriber';
+        }
         return storedTier;
       }
       if (localStorage.getItem(PRO_STORAGE_KEY) === 'true') {
@@ -153,6 +157,10 @@ export async function loadPersistedProTier(): Promise<ProTier> {
     // Fallback
   }
   return 'free';
+}
+
+export async function loadPersistedProTier(): Promise<ProTier> {
+  return loadPersistedProTierSync();
 }
 
 export async function savePersistedProTier(tier: ProTier): Promise<void> {
@@ -420,8 +428,8 @@ export async function purchaseLifetimePro(
             message:
               detail.message ||
               (nextTier === 'lifetime'
-                ? 'TUS Akademi Ömür Boyu PRO (Günde 3 Klinik Nöbet) aktif edildi!'
-                : 'TUS Akademi PRO aboneliğiniz (Günde 1 Klinik Nöbet) aktif edildi!'),
+                ? 'TUS Akademi Ömür Boyu PRO (tüm sorular ve Klinik Nöbet) aktif edildi!'
+                : 'TUS Akademi PRO aboneliğiniz (tüm sorular ve Klinik Nöbet) aktif edildi!'),
           });
         } else {
           resolve({
@@ -449,8 +457,8 @@ export async function purchaseLifetimePro(
   await triggerHaptic('success');
   const simMessage =
     nextTier === 'lifetime'
-      ? 'TUS Akademi Ömür Boyu PRO (Günde 3 Klinik Nöbet) aktif edildi!'
-      : 'TUS Akademi PRO aboneliğiniz (Günde 1 Klinik Nöbet) aktif edildi!';
+      ? 'TUS Akademi Ömür Boyu PRO (tüm sorular ve Klinik Nöbet) aktif edildi!'
+      : 'TUS Akademi PRO aboneliğiniz (tüm sorular ve Klinik Nöbet) aktif edildi!';
   if (typeof window !== 'undefined') {
     window.dispatchEvent(
       new CustomEvent('tus:proStatus', {
@@ -519,8 +527,8 @@ export async function restoreLifetimePro(): Promise<{
             message:
               detail.message ||
               (nextTier === 'lifetime'
-                ? 'Ömür Boyu PRO erişiminiz (Günde 3 Klinik Nöbet) başarıyla geri yüklendi!'
-                : 'PRO abonelik erişiminiz (Günde 1 Klinik Nöbet) başarıyla geri yüklendi!'),
+                ? 'Ömür Boyu PRO erişiminiz (tüm sorular ve Klinik Nöbet) başarıyla geri yüklendi!'
+                : 'PRO abonelik erişiminiz (tüm sorular ve Klinik Nöbet) başarıyla geri yüklendi!'),
           });
         } else {
           resolve({

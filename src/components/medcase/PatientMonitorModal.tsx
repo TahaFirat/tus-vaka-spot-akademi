@@ -131,10 +131,13 @@ export const PatientMonitorModal: React.FC<PatientMonitorModalProps> = ({
   if (!isOpen) return null;
 
   const ageGroup = getPatientAgeGroup(ageLabel || patientLabel);
+  const isArrest = stability <= 0 || currentVitals.hr <= 0;
   const liveRhythm = resolveLiveEcgRhythm(ecgRhythm, currentVitals.hr, ageGroup);
-  const ecg = ECG_PATHS[liveRhythm] || ECG_PATHS.normal;
-  const mapValue = calculateMAP(currentVitals.sbp, currentVitals.dbp);
-  const sweepSec = Math.max(1.4, Math.min(3.8, (60 / Math.max(35, currentVitals.hr)) * 3.2));
+  const ecg = isArrest
+    ? { label: 'Asistol / Mavi Kod', color: '#f43f5e', path: 'M0,36 L320,36' }
+    : ECG_PATHS[liveRhythm] || ECG_PATHS.normal;
+  const mapValue = isArrest ? 0 : calculateMAP(currentVitals.sbp, currentVitals.dbp);
+  const sweepSec = Math.max(1.4, Math.min(3.8, (60 / Math.max(35, currentVitals.hr || 60)) * 3.2));
 
   const bpSeverity: VitalSeverity =
     getVitalSeverity('sbp', currentVitals.sbp, ageGroup) === 'critical' ||

@@ -181,14 +181,9 @@ export const MedCaseScreen: React.FC<MedCaseScreenProps> = ({
     const access = quota.getSlotAccess(slotIndex, scenario.id);
     if (!access.allowed) {
       triggerHaptic('warning');
-      if (access.reason === 'upgrade_lifetime') {
+      if (access.reason === 'upgrade_pro' || access.reason === 'upgrade_lifetime') {
         onOpenPaywall(
-          'Normal abonelikte günde 1 Klinik Nöbet açıktır. Ömür Boyu PRO ile günde 3 vaka oyna!',
-          'lifetime'
-        );
-      } else if (access.reason === 'upgrade_pro') {
-        onOpenPaywall(
-          'Ücretsiz demo vaka hakkın doldu. Normal abonelikle günde 1, Ömür Boyu PRO ile günde 3 Klinik Nöbet!'
+          'Ücretsiz demo vaka hakkın doldu. TUS Akademi PRO (abonelik veya ömür boyu) ile her gün 3 Klinik Nöbet vakasını sınırsız aç!'
         );
       }
       return;
@@ -388,13 +383,13 @@ export const MedCaseScreen: React.FC<MedCaseScreenProps> = ({
       const isFresh =
         mcState.history[0]?.id === reviewAttempt.id &&
         Date.now() - reviewAttempt.completedAtMs < 15000;
-      const nextSlotIdx =
-        proTier === 'lifetime'
-          ? dailySlate.findIndex((candidate, i) => {
-              const acc = quota.getSlotAccess(i, candidate.id);
-              return acc.allowed && acc.reason !== 'review';
-            })
-          : -1;
+      const isProUser = proTier !== 'free';
+      const nextSlotIdx = isProUser
+        ? dailySlate.findIndex((candidate, i) => {
+            const acc = quota.getSlotAccess(i, candidate.id);
+            return acc.allowed && acc.reason !== 'review';
+          })
+        : -1;
       const nextScenario =
         nextSlotIdx >= 0 ? dailySlate[nextSlotIdx] : null;
 
@@ -421,10 +416,9 @@ export const MedCaseScreen: React.FC<MedCaseScreenProps> = ({
               : undefined
           }
           onBackToLobby={() => setReviewAttempt(null)}
-          onUpgradeLifetime={() =>
+          onOpenPaywall={() =>
             onOpenPaywall(
-              'Ömür Boyu PRO’ya geçerek bugün +2 ek Klinik Nöbet vakası daha (günde 3’e kadar) oyna!',
-              'lifetime'
+              'TUS Akademi PRO (abonelik veya ömür boyu) ile her gün 3 Klinik Nöbet vakası oyna!'
             )
           }
         />
@@ -439,14 +433,14 @@ export const MedCaseScreen: React.FC<MedCaseScreenProps> = ({
   const tierPill =
     proTier === 'lifetime'
       ? {
-          text: 'Ömür Boyu • 3/Gün',
+          text: 'Ömür Boyu PRO • 3/Gün',
           cls: isLight
             ? 'bg-amber-50 text-amber-800 border-amber-300'
             : 'bg-amber-500/15 text-amber-300 border-amber-400/35',
         }
       : proTier === 'subscriber'
       ? {
-          text: 'PRO Abone • 1/Gün',
+          text: 'PRO • 3/Gün',
           cls: isLight
             ? 'bg-blue-50 text-blue-700 border-blue-200'
             : 'bg-blue-500/15 text-blue-300 border-blue-400/30',
@@ -550,14 +544,14 @@ export const MedCaseScreen: React.FC<MedCaseScreenProps> = ({
             const heroCase = dailySlate[0];
             if (!heroCase) return null;
 
+            const isProUser = proTier !== 'free';
             const startedExtraCount = Math.max(0, quota.startedIdsToday.length - 1);
-            const visibleExtraCount =
-              proTier === 'lifetime'
-                ? Math.min(2, Math.max(extraRevealedCount, startedExtraCount))
-                : 0;
+            const visibleExtraCount = isProUser
+              ? Math.min(2, Math.max(extraRevealedCount, startedExtraCount))
+              : 0;
             const visibleSlots = dailySlate.slice(0, 1 + visibleExtraCount);
             const canCallMoreExtra =
-              proTier === 'lifetime' &&
+              isProUser &&
               visibleSlots.length < Math.min(3, dailySlate.length);
             const completedTodayCount = new Set(
               mcState.history
@@ -565,7 +559,7 @@ export const MedCaseScreen: React.FC<MedCaseScreenProps> = ({
                 .map((h) => h.caseId)
             ).size;
             const allThreeDoneToday =
-              proTier === 'lifetime' && completedTodayCount >= 3;
+              isProUser && completedTodayCount >= 3;
 
             const renderCaseCard = (sc: MedCaseScenario, idx: number, isHero: boolean) => {
               const avatarKey = resolvePatientAvatarKey(sc);
@@ -820,7 +814,7 @@ export const MedCaseScreen: React.FC<MedCaseScreenProps> = ({
                     onClick={() => {
                       triggerHaptic('medium');
                       onOpenPaywall(
-                        'Normal abonelikle her gün 1, Ömür Boyu PRO ile isteğe bağlı günde 3 Klinik Nöbet vakası!'
+                        'TUS Akademi PRO (abonelik veya ömür boyu) ile her gün 3 Klinik Nöbet vakası oyna!'
                       );
                     }}
                     className={`game-tactile w-full rounded-2xl border p-3 flex items-center justify-between gap-2 text-left ${
@@ -831,10 +825,10 @@ export const MedCaseScreen: React.FC<MedCaseScreenProps> = ({
                   >
                     <div className="min-w-0">
                       <div className="text-xs font-extrabold">
-                        Her Gün Yeni Vaka: Abone 1/Gün • Ömür Boyu 3/Gün
+                        PRO ile Her Gün 3 Klinik Nöbet Vakası Açık
                       </div>
                       <div className="text-[10.5px] opacity-70">
-                        {ALL_MEDCASE_SCENARIOS.length} klinik senaryo • Gece 00:00’da otomatik yenilenir
+                        {ALL_MEDCASE_SCENARIOS.length} canlı senaryo • Abonelik ve Ömür Boyu PRO’ya dahil
                       </div>
                     </div>
                     <span className="px-2.5 py-1 rounded-xl bg-blue-600 text-white text-[10.5px] font-extrabold shrink-0">
@@ -845,40 +839,6 @@ export const MedCaseScreen: React.FC<MedCaseScreenProps> = ({
               </div>
             );
           })()}
-
-          {/* Subscriber Upgrade Prompt */}
-          {proTier === 'subscriber' && (
-            <button
-              type="button"
-              onClick={() => {
-                triggerHaptic('medium');
-                onOpenPaywall(
-                  'Ömür Boyu PRO’ya geçerek günde 3 Klinik Nöbet vakasına (3× hak) sınırsız eriş!',
-                  'lifetime'
-                );
-              }}
-              className={`w-full rounded-2xl border p-3.5 flex items-center justify-between gap-2 text-left ${
-                isLight
-                  ? 'bg-slate-900 text-white border-slate-800'
-                  : 'bg-gradient-to-r from-amber-500/18 to-orange-500/12 border-amber-400/40 text-amber-100'
-              }`}
-            >
-              <div className="flex items-center gap-2.5 min-w-0">
-                <Crown className="w-5 h-5 text-amber-400 shrink-0" />
-                <div className="min-w-0">
-                  <div className="text-xs font-extrabold">
-                    Normal Abone: Günlük 1/1 • Ömür Boyu: 3/Gün
-                  </div>
-                  <div className="text-[11px] opacity-80">
-                    Tek ödeme ile 2 ek nöbet slotunun kilidini kalıcı aç
-                  </div>
-                </div>
-              </div>
-              <span className="px-2.5 py-1 rounded-xl bg-amber-500 text-white text-[11px] font-extrabold shrink-0">
-                Yükselt
-              </span>
-            </button>
-          )}
         </>
       )}
 
