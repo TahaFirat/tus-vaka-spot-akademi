@@ -31,12 +31,13 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
 
-      - name: 3. Setup Android SDK
-        uses: android-actions/setup-android@v3
+      - name: 3. Accept Preinstalled Android SDK Licenses
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
 
       - name: 4. Build Web & Sync Capacitor Android
         run: |
-          npm ci
+          npm install
           npm run build
           npx cap sync android
 
