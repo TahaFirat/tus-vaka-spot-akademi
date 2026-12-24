@@ -1,0 +1,495 @@
+name: App Store Connect v1.7.0 Review Submission
+
+on:
+  workflow_dispatch:
+    inputs:
+      version_string:
+        description: 'App Store marketing version (e.g. 1.7.0)'
+        required: true
+        default: '1.7.0'
+      submit_for_review:
+        description: 'Submit to Apple App Review immediately'
+        type: boolean
+        default: true
+
+jobs:
+  submit-app-store-review:
+    name: Upload Screenshots, Metadata & Submit to App Store Review
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      APP_STORE_CONNECT_API_KEY: ${{ secrets.APP_STORE_CONNECT_API_KEY }}
+      APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID || 'N7XD86ZSMH' }}
+      APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID || 'c4346abc-087b-4e87-a020-6737592faa26' }}
+      TARGET_VERSION: ${{ inputs.version_string || '1.7.0' }}
+      DO_SUBMIT: ${{ inputs.submit_for_review }}
+
+    steps:
+      - name: 1. Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: 2. Setup Python & Dependencies
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: 3. Install API & Image Libraries
+        run: pip install --quiet pyjwt cryptography requests pillow
+
+      - name: 4. Upload v1.7.0 Screenshots, Metadata, Build & Submit for Review
+        run: |
+          python3 - << 'PYEOF'
+          import hashlib, io, json, os, pathlib, re, sys, time
+          import jwt, requests
+          from PIL import Image
+
+          API = "https://api.appstoreconnect.apple.com/v1"
+          BUNDLE_ID = "com.tus.akademi"
+          TARGET_VER = os.environ.get("TARGET_VERSION", "1.7.0").strip()
+          DO_SUBMIT = os.environ.get("DO_SUBMIT", "true").lower() == "true"
+
+          key_id = os.environ["APP_STORE_CONNECT_KEY_ID"].strip()
+          issuer_id = os.environ["APP_STORE_CONNECT_ISSUER_ID"].strip()
+          raw_key = os.environ["APP_STORE_CONNECT_API_KEY"].strip()
+          b64 = re.sub(r"-----BEGIN [^-]+-----|-----END [^-]+-----|\s+", "", raw_key)
+          lines = [b64[i : i + 64] for i in range(0, len(b64), 64)]
+          pem = "-----BEGIN PRIVATE KEY-----\n" + "\n".join(lines) + "\n-----END PRIVATE KEY-----\n"
+
+          def auth_headers():
+              now = int(time.time()) - 20
+              token = jwt.encode(
+                  {"iss": issuer_id, "iat": now, "exp": now + 1100, "aud": "appstoreconnect-v1"},
+                  pem,
+                  algorithm="ES256",
+                  headers={"kid": key_id, "typ": "JWT"},
+              )
+              return {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
+
+          def api(method, path, params=None, body=None, ok=(200, 201, 204)):
+              url = path if path.startswith("http") else f"{API}{path}"
+              r = requests.request(method, url, headers=auth_headers(), params=params, json=body, timeout=45)
+              if r.status_code not in ok:
+                  print(f"[ASC ERROR] {method} {path} -> HTTP {r.status_code}")
+                  print(r.text[:2500])
+                  return r.status_code, (r.json() if r.text.strip().startswith("{") else {"raw": r.text})
+              return r.status_code, (r.json() if r.text.strip() else {})
+
+          # 1. Locate App
+          st, apps_res = api("GET", "/apps", params={"filter[bundleId]": BUNDLE_ID})
+          apps = apps_res.get("data", [])
+          if not apps:
+              sys.exit(f"App not found for bundleId={BUNDLE_ID}")
+          app_id = apps[0]["id"]
+          print(f"Found App: {apps[0]['attributes'].get('name')} (ID={app_id})")
+
+          # 2. Wait for latest v1.7.0 build to finish processing (VALID)
+          target_build = None
+          for attempt in range(24):
+              st, b_res = api(
+                  "GET",
+                  "/builds",
+                  params={
+                      "filter[app]": app_id,
+                      "include": "preReleaseVersion",
+                      "sort": "-uploadedDate",
+                      "limit": 10,
+                  },
+              )
+              included_prv = {
+                  x["id"]: x["attributes"].get("version")
+                  for x in b_res.get("included", [])
+                  if x.get("type") == "preReleaseVersions"
+              }
+              for b in b_res.get("data", []):
+                  attrs = b["attributes"]
+                  prv_id = b.get("relationships", {}).get("preReleaseVersion", {}).get("data", {}).get("id")
+                  prv_ver = included_prv.get(prv_id, "")
+                  pstate = attrs.get("processingState")
+                  bver = attrs.get("version")
+                  if attempt == 0:
+                      print(f"  Build id={b['id']} marketing={prv_ver} build#={bver} state={pstate} enc={attrs.get('usesNonExemptEncryption')}")
+                  if prv_ver == TARGET_VER:
+                      if pstate == "VALID":
+                          target_build = b
+                          break
+                      elif pstate == "PROCESSING":
+                          print(f"  [Poll {attempt+1}/24] Build {TARGET_VER} ({bver}) still PROCESSING...")
+              if target_build:
+                  break
+              time.sleep(15)
+
+          if not target_build:
+              sys.exit(f"No VALID build found for marketing version {TARGET_VER} after polling!")
+
+          build_id = target_build["id"]
+          print(f"Using VALID Build: id={build_id} build#={target_build['attributes'].get('version')}")
+
+          # Set Export Compliance (usesNonExemptEncryption = False) if unset so Apple doesn't block!
+          if target_build["attributes"].get("usesNonExemptEncryption") is None:
+              st, _ = api(
+                  "PATCH",
+                  f"/builds/{build_id}",
+                  body={
+                      "data": {
+                          "type": "builds",
+                          "id": build_id,
+                          "attributes": {"usesNonExemptEncryption": False},
+                      }
+                  },
+              )
+              print(f"Set Export Compliance usesNonExemptEncryption=False -> HTTP {st}")
+
+          # 3. Inspect existing App Store Versions & reuse editable draft or create 1.7.0
+          st, v_res = api(
+              "GET",
+              f"/apps/{app_id}/appStoreVersions",
+              params={"filter[platform]": "IOS", "limit": 10},
+          )
+          versions = v_res.get("data", [])
+          editable_states = {"PREPARE_FOR_SUBMISSION", "DEVELOPER_REJECTED", "REJECTED", "METADATA_REJECTED", "INVALID_BINARY"}
+          version_obj = None
+          for v in versions:
+              va = v["attributes"]
+              print(f"  Existing Version: {va.get('versionString')} | state={va.get('appStoreState')} | id={v['id']}")
+              if va.get("versionString") == TARGET_VER and va.get("appStoreState") in {"WAITING_FOR_REVIEW", "IN_REVIEW"}:
+                  print(f"Version {TARGET_VER} is ALREADY in {va.get('appStoreState')}!")
+                  sys.exit(0)
+              if va.get("appStoreState") in editable_states and version_obj is None:
+                  version_obj = v
+
+          if version_obj:
+              ver_id = version_obj["id"]
+              cur_ver_str = version_obj["attributes"].get("versionString")
+              print(f"Reusing editable draft version id={ver_id} (was {cur_ver_str}) -> updating to {TARGET_VER}...")
+              st, upd = api(
+                  "PATCH",
+                  f"/appStoreVersions/{ver_id}",
+                  body={
+                      "data": {
+                          "type": "appStoreVersions",
+                          "id": ver_id,
+                          "attributes": {
+                              "versionString": TARGET_VER,
+                              "releaseType": "AFTER_APPROVAL",
+                          },
+                      }
+                  },
+              )
+              if st not in (200, 201):
+                  sys.exit("Failed to update editable App Store Version to target versionString!")
+          else:
+              print(f"Creating new iOS App Store Version {TARGET_VER}...")
+              st, created = api(
+                  "POST",
+                  "/appStoreVersions",
+                  body={
+                      "data": {
+                          "type": "appStoreVersions",
+                          "attributes": {
+                              "platform": "IOS",
+                              "versionString": TARGET_VER,
+                              "releaseType": "AFTER_APPROVAL",
+                          },
+                          "relationships": {
+                              "app": {"data": {"type": "apps", "id": app_id}}
+                          },
+                      }
+                  },
+              )
+              if st not in (200, 201):
+                  sys.exit("Failed to create new App Store Version!")
+              ver_id = created["data"]["id"]
+              print(f"Created App Store Version {TARGET_VER} (id={ver_id})")
+
+          # 4. Attach Build to App Store Version
+          st, _ = api(
+              "PATCH",
+              f"/appStoreVersions/{ver_id}/relationships/build",
+              body={"data": {"type": "builds", "id": build_id}},
+          )
+          if st not in (200, 204):
+              sys.exit("Failed to attach build to App Store Version!")
+          print(f"Attached Build {build_id} to Version {ver_id}!")
+
+          # 5. Update Localizations (whatsNew + promotionalText) & Upload 6 New iPhone 6.9"/6.7" Screenshots
+          WHATS_NEW_TR = (
+              "YENİ: KLİNİK NÖBET — GERÇEK HASTA BAŞINDA VAKA ÇÖZME OYUNU!\n"
+              "• 50 Klinik TUS Vakası: Dahiliye, Pediatri, Cerrahi, Kadın Doğum ve tüm küçük stajlar (Göz, KBB, Psikiyatri, Dermatoloji, Hematoloji, Romatoloji).\n"
+              "• 26 Benzersiz Piksel-Art Hasta Karakteri ve semptoma özel hasta başı sahnesi.\n"
+              "• Canlı Başucu Monitörü: PALS / AHA yaşa özel vital eşikleri, OAB (MAP), canlı EKG izi ve kontrendikasyon (Kırmızı Bayrak) alarmları.\n"
+              "• Bugünün Vakası: Her gece 00:00'da yenilenen odaklı günlük nöbet akışı.\n"
+              "• Yeni iOS 26 Menü Tasarımı: Ferah kayan mod şeridi (Akademi • Odak • Nöbet) ve yüzen cam alt menü."
+          )
+          PROMO_TR = (
+              "Yeni Klinik Nöbet ile 50 gerçekçi TUS vakasında tanı koy, canlı EKG & monitörü izle ve müdahale et!"
+          )
+          WHATS_NEW_EN = (
+              "NEW: KLINIK NOBET — INTERACTIVE CLINICAL CASE SIMULATION FOR TUS EXAM PREP!\n"
+              "• 50 clinically verified TUS exam cases across Internal Medicine, Pediatrics, Surgery, OB/GYN & subspecialties.\n"
+              "• 26 unique cozy pixel-art patient characters and live bedside monitor with age-stratified PALS/AHA vitals & ECG.\n"
+              "• Daily refreshing clinical case flow plus a redesigned floating glass navigation bar."
+          )
+          PROMO_EN = (
+              "Practice 50 interactive clinical cases with live vitals, ECG & instant medical exam debriefs — 100% offline!"
+          )
+
+          st, loc_res = api("GET", f"/appStoreVersions/{ver_id}/appStoreVersionLocalizations")
+          locs = loc_res.get("data", [])
+          print(f"Found {len(locs)} localization(s): {[l['attributes'].get('locale') for l in locs]}")
+
+          def upload_screenshot_set(loc_id, display_type, img_files, resize_to=None):
+              # Find or create screenshot set
+              st_s, sets_res = api("GET", f"/appStoreVersionLocalizations/{loc_id}/appScreenshotSets")
+              target_set = None
+              for s_item in sets_res.get("data", []):
+                  if s_item["attributes"].get("screenshotDisplayType") == display_type:
+                      target_set = s_item
+                      break
+              if not target_set:
+                  st_c, created_set = api(
+                      "POST",
+                      "/appScreenshotSets",
+                      body={
+                          "data": {
+                              "type": "appScreenshotSets",
+                              "attributes": {"screenshotDisplayType": display_type},
+                              "relationships": {
+                                  "appStoreVersionLocalization": {
+                                      "data": {"type": "appStoreVersionLocalizations", "id": loc_id}
+                                  }
+                              },
+                          }
+                      },
+                  )
+                  if st_c not in (200, 201):
+                      return False
+                  target_set = created_set["data"]
+
+              set_id = target_set["id"]
+              # Delete old screenshots in this display slot cleanly
+              st_old, old_res = api("GET", f"/appScreenshotSets/{set_id}/appScreenshots")
+              for old_sc in old_res.get("data", []):
+                  api("DELETE", f"/appScreenshots/{old_sc['id']}", ok=(200, 204))
+
+              uploaded_ids = []
+              for img_path in img_files:
+                  if resize_to:
+                      im = Image.open(img_path).convert("RGB").resize(resize_to, Image.Resampling.LANCZOS)
+                      buf = io.BytesIO()
+                      im.save(buf, "JPEG", quality=94, subsampling=0, optimize=True)
+                      raw_bytes = buf.getvalue()
+                      fname = f"{img_path.stem}_{resize_to[0]}x{resize_to[1]}.jpg"
+                  else:
+                      raw_bytes = img_path.read_bytes()
+                      fname = img_path.name
+
+                  md5_hex = hashlib.md5(raw_bytes).hexdigest()
+                  st_r, res_obj = api(
+                      "POST",
+                      "/appScreenshots",
+                      body={
+                          "data": {
+                              "type": "appScreenshots",
+                              "attributes": {
+                                  "fileName": fname,
+                                  "fileSize": len(raw_bytes),
+                              },
+                              "relationships": {
+                                  "appScreenshotSet": {
+                                      "data": {"type": "appScreenshotSets", "id": set_id}
+                                  }
+                              },
+                          }
+                      },
+                  )
+                  if st_r not in (200, 201):
+                      return False
+
+                  sc_id = res_obj["data"]["id"]
+                  ops = res_obj["data"]["attributes"].get("uploadOperations", [])
+                  for op in ops:
+                      off = op["offset"]
+                      ln = op["length"]
+                      chunk = raw_bytes[off : off + ln]
+                      hdrs = {h["name"]: h["value"] for h in op.get("requestHeaders", [])}
+                      put_r = requests.request(op["method"], op["url"], headers=hdrs, data=chunk, timeout=60)
+                      if put_r.status_code not in (200, 201, 204):
+                          print(f"Chunk upload failed ({put_r.status_code}) for {fname}")
+                          return False
+
+                  st_p, _ = api(
+                      "PATCH",
+                      f"/appScreenshots/{sc_id}",
+                      body={
+                          "data": {
+                              "type": "appScreenshots",
+                              "id": sc_id,
+                              "attributes": {
+                                  "uploaded": True,
+                                  "sourceFileChecksum": md5_hex,
+                              },
+                          }
+                      },
+                  )
+                  if st_p not in (200, 201):
+                      return False
+                  uploaded_ids.append((sc_id, fname))
+
+              # Wait for Apple assetDeliveryState == COMPLETE (or detect dimension error)
+              for poll in range(18):
+                  all_done = True
+                  for sc_id, fname in uploaded_ids:
+                      _, check = api("GET", f"/appScreenshots/{sc_id}")
+                      ds = check.get("data", {}).get("attributes", {}).get("assetDeliveryState", {})
+                      state = ds.get("state")
+                      if state == "FAILED":
+                          print(f"Screenshot FAILED ({display_type}) {fname}: {ds.get('errors')}")
+                          return False
+                      if state != "COMPLETE":
+                          all_done = False
+                  if all_done:
+                      print(f"All {len(uploaded_ids)} screenshots COMPLETE in {display_type}!")
+                      return True
+                  time.sleep(5)
+              print(f"Screenshots uploaded to {display_type} (still processing after 90s).")
+              return True
+
+          img_files = sorted(pathlib.Path("store_assets/ios_v17").glob("*.jpg"))
+          print(f"Prepared {len(img_files)} store screenshots: {[p.name for p in img_files]}")
+
+          for loc in locs:
+              loc_id = loc["id"]
+              locale = loc["attributes"].get("locale", "")
+              is_tr = locale.lower().startswith("tr")
+              patch_attrs = {
+                  "whatsNew": WHATS_NEW_TR if is_tr else WHATS_NEW_EN,
+                  "promotionalText": PROMO_TR if is_tr else PROMO_EN,
+              }
+              st_l, _ = api(
+                  "PATCH",
+                  f"/appStoreVersionLocalizations/{loc_id}",
+                  body={
+                      "data": {
+                          "type": "appStoreVersionLocalizations",
+                          "id": loc_id,
+                          "attributes": patch_attrs,
+                      }
+                  },
+              )
+              print(f"Updated localization {locale} ({loc_id}) whatsNew/promo -> HTTP {st_l}")
+
+              if img_files:
+                  # Try native 1320x2868 in APP_IPHONE_67 first; fallback cleanly to 1290x2796 if Apple expects 6.7" pixels
+                  ok_up = upload_screenshot_set(loc_id, "APP_IPHONE_67", img_files, resize_to=None)
+                  if not ok_up:
+                      print(f"Retrying APP_IPHONE_67 with 1290x2796 exact 6.7-inch dimensions for {locale}...")
+                      upload_screenshot_set(loc_id, "APP_IPHONE_67", img_files, resize_to=(1290, 2796))
+
+          # 6. Update App Review Information Notes for Fastest Possible Apple Approval
+          REVIEW_NOTES = (
+              "Hello Apple App Review Team,\n\n"
+              "Thank you for reviewing TUS Akademi v1.7.0! Key notes to make your review quick and seamless:\n"
+              "1. Educational Purpose Only (Guideline 1.4.1): TUS Akademi and the new 'Klinik Nobet' (Clinical Shift) mode are strictly medical-exam (Turkish TUS residency exam) study simulations for medical students and physicians. They do not diagnose, treat, or provide real-patient clinical advice.\n"
+              "2. No Account / No Login Required & 100% Offline: All study banks and Klinik Nobet work immediately on launch without login.\n"
+              "3. How to Test Klinik Nobet (New in v1.7.0): Tap 'Nobet' in the top segmented bar -> tap 'Al' on today's case. One full interactive clinical case demo is immediately playable for free (history taking, physical exam, diagnostic tests, live vital monitor/ECG, diagnosis & treatment decision, TUS debrief).\n"
+              "4. In-App Purchases (StoreKit 2): Subscriptions (com.tus.akademi.pro.monthly, com.tus.akademi.pro.sixmonths -> 1 daily Klinik Nobet case + full question bank) and Lifetime non-consumable (com.tus.akademi.pro.lifetime -> up to 3 daily Klinik Nobet cases + full bank). 'Restore Purchases', Privacy Policy, and Terms of Use (EULA) links are clearly visible on the Paywall screen.\n\n"
+              "Thank you!"
+          )
+          st_rd, rd_res = api("GET", f"/appStoreVersions/{ver_id}/appStoreReviewDetail", ok=(200, 404))
+          if st_rd == 200 and rd_res.get("data"):
+              rd_id = rd_res["data"]["id"]
+              st_rp, _ = api(
+                  "PATCH",
+                  f"/appStoreReviewDetails/{rd_id}",
+                  body={
+                      "data": {
+                          "type": "appStoreReviewDetails",
+                          "id": rd_id,
+                          "attributes": {
+                              "demoAccountRequired": False,
+                              "notes": REVIEW_NOTES,
+                          },
+                      }
+                  },
+              )
+              print(f"Updated App Review Details ({rd_id}) -> HTTP {st_rp}")
+          else:
+              print("No existing appStoreReviewDetail record to patch (contact info inherited from app).")
+
+          if not DO_SUBMIT:
+              print("DO_SUBMIT=false -> Ready in App Store Connect without submitting.")
+              sys.exit(0)
+
+          # 7. Clean any stale READY_FOR_REVIEW / UNRESOLVED_ISSUES submission containers & Submit v1.7.0 for Review!
+          st_rs, rs_list = api(
+              "GET",
+              f"/apps/{app_id}/reviewSubmissions",
+              params={"filter[platform]": "IOS", "limit": 10},
+          )
+          for sub in rs_list.get("data", []):
+              s_state = sub["attributes"].get("state")
+              print(f"  Existing reviewSubmission id={sub['id']} state={s_state}")
+              if s_state in {"READY_FOR_REVIEW", "UNRESOLVED_ISSUES"}:
+                  api(
+                      "PATCH",
+                      f"/reviewSubmissions/{sub['id']}",
+                      body={"data": {"type": "reviewSubmissions", "id": sub["id"], "attributes": {"canceled": True}}},
+                      ok=(200, 204, 409),
+                  )
+
+          # Step 7.1: Create reviewSubmission
+          st1, sub_created = api(
+              "POST",
+              "/reviewSubmissions",
+              body={
+                  "data": {
+                      "type": "reviewSubmissions",
+                      "attributes": {"platform": "IOS"},
+                      "relationships": {
+                          "app": {"data": {"type": "apps", "id": app_id}}
+                      },
+                  }
+              },
+          )
+          if st1 not in (200, 201):
+              sys.exit("Failed to create reviewSubmission!")
+          sub_id = sub_created["data"]["id"]
+          print(f"Created reviewSubmission id={sub_id}")
+
+          # Step 7.2: Attach App Store Version to reviewSubmission
+          st2, _ = api(
+              "POST",
+              "/reviewSubmissionItems",
+              body={
+                  "data": {
+                      "type": "reviewSubmissionItems",
+                      "relationships": {
+                          "reviewSubmission": {"data": {"type": "reviewSubmissions", "id": sub_id}},
+                          "appStoreVersion": {"data": {"type": "appStoreVersions", "id": ver_id}},
+                      },
+                  }
+              },
+          )
+          if st2 not in (200, 201):
+              sys.exit("Failed to attach appStoreVersion to reviewSubmission!")
+
+          # Step 7.3: Submit to Apple App Review!
+          st3, final_sub = api(
+              "PATCH",
+              f"/reviewSubmissions/{sub_id}",
+              body={
+                  "data": {
+                      "type": "reviewSubmissions",
+                      "id": sub_id,
+                      "attributes": {"submitted": True},
+                  }
+              },
+          )
+          if st3 not in (200, 201):
+              sys.exit("Apple rejected final review submission — see exact validation details above!")
+
+          # Verify final version state
+          _, ver_check = api("GET", f"/appStoreVersions/{ver_id}")
+          final_state = ver_check.get("data", {}).get("attributes", {}).get("appStoreState")
+          print(f"SUCCESS! App Store Version {TARGET_VER} state is now: {final_state}")
+          PYEOF

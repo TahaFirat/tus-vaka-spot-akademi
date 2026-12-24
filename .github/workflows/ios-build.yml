@@ -3,6 +3,10 @@ name: iOS Build & TestFlight Deploy
 on:
   push:
     branches: [ main, master ]
+    paths-ignore:
+      - '.github/workflows/ios-submit-review.yml'
+      - '.github/workflows/android-build.yml'
+      - 'store_assets/**'
   workflow_dispatch:
 
 jobs:
