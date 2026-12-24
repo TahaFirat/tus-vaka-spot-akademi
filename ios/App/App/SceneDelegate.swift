@@ -24,6 +24,7 @@ final class TUSStoreKitManager: NSObject, SKProductsRequestDelegate, SKPaymentTr
     static let sixMonthProductId = "com.tus.akademi.pro.sixmonths"
     static let allProductIds: Set<String> = [lifetimeProductId, monthlyProductId, sixMonthProductId]
     private let storageKey = "tus_akademi_pro_unlocked_v1"
+    private let tierStorageKey = "tus_akademi_pro_tier_v1"
     private var updatesTask: Task<Void, Never>?
     private var cachedProducts: [String: Product] = [:]
     private var cachedSK1Products: [String: SKProduct] = [:]
@@ -49,6 +50,43 @@ final class TUSStoreKitManager: NSObject, SKProductsRequestDelegate, SKPaymentTr
         set { UserDefaults.standard.set(newValue, forKey: storageKey) }
     }
 
+    var proTier: String {
+        get {
+            if let saved = UserDefaults.standard.string(forKey: tierStorageKey),
+               saved == "lifetime" || saved == "subscriber" || saved == "free" {
+                return saved
+            }
+            return isProUnlocked ? "subscriber" : "free"
+        }
+        set {
+            UserDefaults.standard.set(newValue, forKey: tierStorageKey)
+            isProUnlocked = (newValue != "free")
+        }
+    }
+
+    static func resolveTier(from productIds: Set<String>) -> (tier: String, productId: String?) {
+        if productIds.contains(Self.lifetimeProductId) {
+            return ("lifetime", Self.lifetimeProductId)
+        }
+        if productIds.contains(Self.sixMonthProductId) {
+            return ("subscriber", Self.sixMonthProductId)
+        }
+        if productIds.contains(Self.monthlyProductId) {
+            return ("subscriber", Self.monthlyProductId)
+        }
+        return ("free", nil)
+    }
+
+    private func mergeTier(_ incoming: String) -> String {
+        if self.proTier == "lifetime" || incoming == "lifetime" {
+            return "lifetime"
+        }
+        if self.proTier == "subscriber" || incoming == "subscriber" {
+            return "subscriber"
+        }
+        return "free"
+    }
+
     private func formatSK1Price(_ product: SKProduct) -> String {
         let formatter = NumberFormatter()
         formatter.formatterBehavior = .behavior10_4
@@ -64,15 +102,24 @@ final class TUSStoreKitManager: NSObject, SKProductsRequestDelegate, SKPaymentTr
             for await result in Transaction.updates {
                 if case .verified(let transaction) = result {
                     if Self.allProductIds.contains(transaction.productID) {
-                        self.isProUnlocked = (transaction.revocationDate == nil)
-                        await transaction.finish()
-                        if self.isProUnlocked {
+                        if transaction.revocationDate == nil {
+                            let resolved = Self.resolveTier(from: [transaction.productID])
+                            let merged = self.mergeTier(resolved.tier)
+                            self.proTier = merged
+                            await transaction.finish()
                             TUSNativeHapticsEngine.shared.trigger(style: "success")
                             bridge?.notifyProStatus(
                                 isPro: true,
                                 cancelled: false,
-                                message: "TUS Vaka & Spot Akademi PRO erişiminiz aktif edildi!"
+                                message: merged == "lifetime"
+                                    ? "TUS Akademi Ömür Boyu PRO erişiminiz aktif edildi!"
+                                    : "TUS Akademi PRO aboneliğiniz aktif edildi!",
+                                productId: resolved.productId,
+                                proTier: merged
                             )
+                        } else {
+                            await transaction.finish()
+                            await refreshEntitlements(bridge: bridge)
                         }
                     }
                 }
@@ -179,22 +226,29 @@ final class TUSStoreKitManager: NSObject, SKProductsRequestDelegate, SKPaymentTr
 
     func refreshEntitlements(bridge: TUSBridgeViewController?) async {
         await fetchLiveProductPrice(bridge: bridge)
-        var foundPro = self.isProUnlocked
+        var activeProductIds: Set<String> = []
         for await result in Transaction.currentEntitlements {
             if case .verified(let transaction) = result,
                Self.allProductIds.contains(transaction.productID),
                transaction.revocationDate == nil {
-                foundPro = true
+                activeProductIds.insert(transaction.productID)
             }
         }
-        if foundPro != self.isProUnlocked {
-            self.isProUnlocked = foundPro
+        let resolved = Self.resolveTier(from: activeProductIds)
+        let nextTier = activeProductIds.isEmpty ? self.proTier : self.mergeTier(resolved.tier)
+        if nextTier != self.proTier {
+            self.proTier = nextTier
         }
-        if self.isProUnlocked {
+        if self.proTier != "free" {
+            let emitPid = resolved.productId ?? (self.proTier == "lifetime" ? Self.lifetimeProductId : nil)
             bridge?.notifyProStatus(
                 isPro: true,
                 cancelled: false,
-                message: "TUS Akademi PRO erişimi doğrulandı."
+                message: self.proTier == "lifetime"
+                    ? "TUS Akademi Ömür Boyu PRO erişimi doğrulandı."
+                    : "TUS Akademi PRO abonelik erişimi doğrulandı.",
+                productId: emitPid,
+                proTier: self.proTier
             )
         }
     }
@@ -209,7 +263,8 @@ final class TUSStoreKitManager: NSObject, SKProductsRequestDelegate, SKPaymentTr
             bridge?.notifyProStatus(
                 isPro: self.isProUnlocked,
                 cancelled: false,
-                message: "Geçersiz paket seçimi. Lütfen tekrar deneyin."
+                message: "Geçersiz paket seçimi. Lütfen tekrar deneyin.",
+                proTier: self.proTier
             )
             return
         }
@@ -219,7 +274,8 @@ final class TUSStoreKitManager: NSObject, SKProductsRequestDelegate, SKPaymentTr
                 bridge?.notifyProStatus(
                     isPro: self.isProUnlocked,
                     cancelled: false,
-                    message: "Bu cihazda Uygulama İçi Satın Alma kısıtlanmış. Lütfen Ayarlar > Ekran Süresi bölümünden satın alımlara izin verin."
+                    message: "Bu cihazda Uygulama İçi Satın Alma kısıtlanmış. Lütfen Ayarlar > Ekran Süresi bölümünden satın alımlara izin verin.",
+                    proTier: self.proTier
                 )
                 return
             }
@@ -240,20 +296,27 @@ final class TUSStoreKitManager: NSObject, SKProductsRequestDelegate, SKPaymentTr
                     case .success(let verification):
                         switch verification {
                         case .verified(let transaction):
-                            self.isProUnlocked = true
+                            let resolved = Self.resolveTier(from: [transaction.productID])
+                            let merged = self.mergeTier(resolved.tier)
+                            self.proTier = merged
                             await transaction.finish()
                             TUSNativeHapticsEngine.shared.trigger(style: "success")
                             bridge?.notifyProStatus(
                                 isPro: true,
                                 cancelled: false,
-                                message: "Tebrikler! TUS Vaka & Spot Akademi PRO tam erişim başarıyla açıldı."
+                                message: merged == "lifetime"
+                                    ? "Tebrikler! TUS Akademi Ömür Boyu PRO (Günde 3 Klinik Nöbet) açıldı."
+                                    : "Tebrikler! TUS Akademi PRO aboneliğiniz (Günde 1 Klinik Nöbet) açıldı.",
+                                productId: transaction.productID,
+                                proTier: merged
                             )
                             return
                         case .unverified:
                             bridge?.notifyProStatus(
                                 isPro: self.isProUnlocked,
                                 cancelled: false,
-                                message: "Apple StoreKit ödeme doğrulaması tamamlanamadı. Lütfen Satın Alımları Geri Yükle seçeneğini deneyin."
+                                message: "Apple StoreKit ödeme doğrulaması tamamlanamadı. Lütfen Satın Alımları Geri Yükle seçeneğini deneyin.",
+                                proTier: self.proTier
                             )
                             return
                         }
@@ -261,14 +324,16 @@ final class TUSStoreKitManager: NSObject, SKProductsRequestDelegate, SKPaymentTr
                         bridge?.notifyProStatus(
                             isPro: self.isProUnlocked,
                             cancelled: true,
-                            message: "Satın alma işlemi iptal edildi."
+                            message: "Satın alma işlemi iptal edildi.",
+                            proTier: self.proTier
                         )
                         return
                     case .pending:
                         bridge?.notifyProStatus(
                             isPro: self.isProUnlocked,
                             cancelled: false,
-                            message: "Satın alma onayı bekleniyor. Onaylandığında erişiminiz otomatik açılacaktır."
+                            message: "Satın alma onayı bekleniyor. Onaylandığında erişiminiz otomatik açılacaktır.",
+                            proTier: self.proTier
                         )
                         return
                     @unknown default:
@@ -278,7 +343,8 @@ final class TUSStoreKitManager: NSObject, SKProductsRequestDelegate, SKPaymentTr
                     bridge?.notifyProStatus(
                         isPro: self.isProUnlocked,
                         cancelled: true,
-                        message: "Satın alma işlemi iptal edildi."
+                        message: "Satın alma işlemi iptal edildi.",
+                        proTier: self.proTier
                     )
                     return
                 } catch {
@@ -303,19 +369,22 @@ final class TUSStoreKitManager: NSObject, SKProductsRequestDelegate, SKPaymentTr
                 bridge?.notifyProStatus(
                     isPro: self.isProUnlocked,
                     cancelled: false,
-                    message: "Seçtiğiniz paket şu anda App Store tarafından onay/yayılım aşamasında. Kısa süre sonra tekrar deneyin veya aktif başka bir plan seçin."
+                    message: "Seçtiğiniz paket şu anda App Store tarafından onay/yayılım aşamasında. Kısa süre sonra tekrar deneyin veya aktif başka bir plan seçin.",
+                    proTier: self.proTier
                 )
             } else if isNetworkError(sk1Result.error ?? sk2Error) {
                 bridge?.notifyProStatus(
                     isPro: self.isProUnlocked,
                     cancelled: false,
-                    message: "Apple App Store ödeme sunucusuna şu anda ulaşılamıyor. Lütfen internet bağlantınızı kontrol edip tekrar deneyin."
+                    message: "Apple App Store ödeme sunucusuna şu anda ulaşılamıyor. Lütfen internet bağlantınızı kontrol edip tekrar deneyin.",
+                    proTier: self.proTier
                 )
             } else {
                 bridge?.notifyProStatus(
                     isPro: self.isProUnlocked,
                     cancelled: false,
-                    message: "App Store ödeme bilgisi alınamadı. Lütfen Apple Hesabınızı ve bağlantınızı kontrol edip tekrar deneyin."
+                    message: "App Store ödeme bilgisi alınamadı. Lütfen Apple Hesabınızı ve bağlantınızı kontrol edip tekrar deneyin.",
+                    proTier: self.proTier
                 )
             }
         }
@@ -332,41 +401,50 @@ final class TUSStoreKitManager: NSObject, SKProductsRequestDelegate, SKPaymentTr
 
     func restorePurchases(bridge: TUSBridgeViewController?) {
         Task {
-            var restored = self.isProUnlocked
+            var activeIds: Set<String> = []
             do {
                 try await AppStore.sync()
                 for await result in Transaction.currentEntitlements {
                     if case .verified(let transaction) = result,
                        Self.allProductIds.contains(transaction.productID),
                        transaction.revocationDate == nil {
-                        restored = true
+                        activeIds.insert(transaction.productID)
                     }
                 }
             } catch {
                 // Continue to StoreKit 1 restore check even if AppStore.sync fails or cancels
             }
 
-            if !restored {
+            if activeIds.isEmpty {
                 let sk1Restored = await restoreViaSK1()
-                if sk1Restored {
-                    restored = true
+                if sk1Restored && self.proTier == "free" {
+                    self.proTier = "subscriber"
                 }
             }
 
-            self.isProUnlocked = restored
+            let resolved = Self.resolveTier(from: activeIds)
+            if !activeIds.isEmpty {
+                self.proTier = self.mergeTier(resolved.tier)
+            }
+            let restored = (self.proTier != "free")
             if restored {
                 TUSNativeHapticsEngine.shared.trigger(style: "success")
                 bridge?.notifyProStatus(
                     isPro: true,
                     cancelled: false,
-                    message: "Ömür Boyu Tam Erişim (Pro) satın alımınız başarıyla geri yüklendi!"
+                    message: self.proTier == "lifetime"
+                        ? "Ömür Boyu PRO satın alımınız (Günde 3 Klinik Nöbet) başarıyla geri yüklendi!"
+                        : "PRO abonelik erişiminiz (Günde 1 Klinik Nöbet) başarıyla geri yüklendi!",
+                    productId: resolved.productId,
+                    proTier: self.proTier
                 )
             } else {
                 TUSNativeHapticsEngine.shared.trigger(style: "warning")
                 bridge?.notifyProStatus(
                     isPro: false,
                     cancelled: false,
-                    message: "Bu Apple hesabına ait aktif bir satın alım kaydı bulunamadı."
+                    message: "Bu Apple hesabına ait aktif bir satın alım kaydı bulunamadı.",
+                    proTier: "free"
                 )
             }
         }
@@ -416,7 +494,10 @@ final class TUSStoreKitManager: NSObject, SKProductsRequestDelegate, SKPaymentTr
             guard Self.allProductIds.contains(tx.payment.productIdentifier) else { continue }
             switch tx.transactionState {
             case .purchased, .restored:
-                self.isProUnlocked = true
+                let txPid = tx.payment.productIdentifier
+                let resolved = Self.resolveTier(from: [txPid])
+                let merged = self.mergeTier(resolved.tier)
+                self.proTier = merged
                 queue.finishTransaction(tx)
                 if sk1PurchaseInFlight {
                     sk1PurchaseInFlight = false
@@ -424,7 +505,11 @@ final class TUSStoreKitManager: NSObject, SKProductsRequestDelegate, SKPaymentTr
                     sk1PurchaseBridge?.notifyProStatus(
                         isPro: true,
                         cancelled: false,
-                        message: "Tebrikler! TUS Vaka & Spot Akademi PRO erişiminiz başarıyla açıldı."
+                        message: merged == "lifetime"
+                            ? "Tebrikler! TUS Akademi Ömür Boyu PRO erişiminiz açıldı."
+                            : "Tebrikler! TUS Akademi PRO aboneliğiniz açıldı.",
+                        productId: txPid,
+                        proTier: merged
                     )
                 }
             case .failed:
@@ -438,7 +523,8 @@ final class TUSStoreKitManager: NSObject, SKProductsRequestDelegate, SKPaymentTr
                         cancelled: cancelled,
                         message: cancelled
                             ? "Satın alma işlemi iptal edildi."
-                            : (tx.error?.localizedDescription ?? "Satın alma işlemi tamamlanamadı. Lütfen tekrar deneyin.")
+                            : (tx.error?.localizedDescription ?? "Satın alma işlemi tamamlanamadı. Lütfen tekrar deneyin."),
+                        proTier: self.proTier
                     )
                 }
             case .deferred:
@@ -447,7 +533,8 @@ final class TUSStoreKitManager: NSObject, SKProductsRequestDelegate, SKPaymentTr
                     sk1PurchaseBridge?.notifyProStatus(
                         isPro: self.isProUnlocked,
                         cancelled: false,
-                        message: "Satın alma onayı bekleniyor."
+                        message: "Satın alma onayı bekleniyor.",
+                        proTier: self.proTier
                     )
                 }
             case .purchasing:
@@ -459,10 +546,21 @@ final class TUSStoreKitManager: NSObject, SKProductsRequestDelegate, SKPaymentTr
     }
 
     func paymentQueueRestoreCompletedTransactionsFinished(_ queue: SKPaymentQueue) {
-        let found = self.isProUnlocked || queue.transactions.contains {
-            Self.allProductIds.contains($0.payment.productIdentifier) &&
-            ($0.transactionState == .restored || $0.transactionState == .purchased)
+        let restoredIds = Set(
+            queue.transactions.compactMap { tx -> String? in
+                let pid = tx.payment.productIdentifier
+                guard Self.allProductIds.contains(pid),
+                      (tx.transactionState == .restored || tx.transactionState == .purchased) else {
+                    return nil
+                }
+                return pid
+            }
+        )
+        if !restoredIds.isEmpty {
+            let resolved = Self.resolveTier(from: restoredIds)
+            self.proTier = self.mergeTier(resolved.tier)
         }
+        let found = (self.proTier != "free")
         DispatchQueue.main.async {
             let cont = self.sk1RestoreContinuation
             self.sk1RestoreContinuation = nil
@@ -788,13 +886,23 @@ class TUSBridgeViewController: CAPBridgeViewController, WKScriptMessageHandler {
         }
     }
 
-    func notifyProStatus(isPro: Bool, cancelled: Bool, message: String) {
-        let payload: [String: Any] = [
+    func notifyProStatus(
+        isPro: Bool,
+        cancelled: Bool,
+        message: String,
+        productId: String? = nil,
+        proTier: String? = nil
+    ) {
+        let resolvedTier = proTier ?? (isPro ? "subscriber" : "free")
+        var payload: [String: Any] = [
             "isPro": isPro,
+            "proTier": resolvedTier,
             "cancelled": cancelled,
-            "message": message,
-            "productId": TUSStoreKitManager.lifetimeProductId
+            "message": message
         ]
+        if let pid = productId {
+            payload["productId"] = pid
+        }
         dispatchWebEvent(name: "tus:proStatus", payload: payload)
     }
 

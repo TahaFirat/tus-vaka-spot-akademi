@@ -43,6 +43,8 @@ public class TusBillingManager implements PurchasesUpdatedListener {
 
     private static final String PREFS_NAME = "tus_akademi_prefs";
     private static final String PREF_PRO_UNLOCKED = "tus_akademi_pro_unlocked_v1";
+    private static final String PREF_PRO_TIER = "tus_akademi_pro_tier_v1";
+    private volatile String lastRequestedProductId = null;
 
     private final MainActivity activity;
     private final BillingClient billingClient;
@@ -71,6 +73,47 @@ public class TusBillingManager implements PurchasesUpdatedListener {
     public void setProUnlockedPersisted(boolean unlocked) {
         SharedPreferences prefs = activity.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
         prefs.edit().putBoolean(PREF_PRO_UNLOCKED, unlocked).apply();
+    }
+
+    public String getProTierPersisted() {
+        SharedPreferences prefs = activity.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        String tier = prefs.getString(PREF_PRO_TIER, null);
+        if ("lifetime".equals(tier) || "subscriber".equals(tier) || "free".equals(tier)) {
+            return tier;
+        }
+        return isProUnlockedPersisted() ? "subscriber" : "free";
+    }
+
+    public void setProTierPersisted(String tier) {
+        String safe = ("lifetime".equals(tier) || "subscriber".equals(tier)) ? tier : "free";
+        SharedPreferences prefs = activity.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        prefs.edit()
+            .putString(PREF_PRO_TIER, safe)
+            .putBoolean(PREF_PRO_UNLOCKED, !"free".equals(safe))
+            .apply();
+    }
+
+    private String resolveTierFromProductId(String pid) {
+        if (LIFETIME_PRODUCT_ID.equals(pid)) return "lifetime";
+        if (SIXMONTH_PRODUCT_ID.equals(pid) || MONTHLY_PRODUCT_ID.equals(pid)) return "subscriber";
+        return "free";
+    }
+
+    private String mergeTier(String existing, String incoming) {
+        if ("lifetime".equals(existing) || "lifetime".equals(incoming)) return "lifetime";
+        if ("subscriber".equals(existing) || "subscriber".equals(incoming)) return "subscriber";
+        return "free";
+    }
+
+    private String extractBestProductId(Purchase purchase) {
+        String best = null;
+        for (String pid : purchase.getProducts()) {
+            if (LIFETIME_PRODUCT_ID.equals(pid)) return LIFETIME_PRODUCT_ID;
+            if (SIXMONTH_PRODUCT_ID.equals(pid) || MONTHLY_PRODUCT_ID.equals(pid)) {
+                best = pid;
+            }
+        }
+        return best;
     }
 
     private void ensureConnected(Runnable onConnected) {
@@ -222,14 +265,22 @@ public class TusBillingManager implements PurchasesUpdatedListener {
         queryAllProducts(() -> {
             if (!billingClient.isReady()) {
                 if (isProUnlockedPersisted()) {
-                    notifyProStatus(true, false, "TUS Akademi PRO erişimi doğrulandı.");
+                    String tier = getProTierPersisted();
+                    String pid = "lifetime".equals(tier) ? LIFETIME_PRODUCT_ID : null;
+                    notifyProStatus(true, false,
+                        "lifetime".equals(tier)
+                            ? "TUS Akademi Ömür Boyu PRO erişimi doğrulandı."
+                            : "TUS Akademi PRO abonelik erişimi doğrulandı.",
+                        pid, tier);
                 } else if (notifyIfNotPro) {
-                    notifyProStatus(false, false, "Google Play hesabında aktif bir satın alım bulunamadı.");
+                    notifyProStatus(false, false, "Google Play hesabında aktif bir satın alım bulunamadı.", null, "free");
                 }
                 return;
             }
 
-            final boolean[] foundActive = { false };
+            final boolean[] foundLifetime = { false };
+            final boolean[] foundSub = { false };
+            final String[] activeSubPid = { null };
 
             billingClient.queryPurchasesAsync(
                 QueryPurchasesParams.newBuilder().setProductType(BillingClient.ProductType.INAPP).build(),
@@ -237,7 +288,13 @@ public class TusBillingManager implements PurchasesUpdatedListener {
                     if (resInapp.getResponseCode() == BillingClient.BillingResponseCode.OK && inappPurchases != null) {
                         for (Purchase p : inappPurchases) {
                             if (p.getPurchaseState() == Purchase.PurchaseState.PURCHASED && hasMatchingProduct(p)) {
-                                foundActive[0] = true;
+                                String pid = extractBestProductId(p);
+                                if (LIFETIME_PRODUCT_ID.equals(pid)) {
+                                    foundLifetime[0] = true;
+                                } else {
+                                    foundSub[0] = true;
+                                    if (activeSubPid[0] == null) activeSubPid[0] = pid;
+                                }
                                 acknowledgeIfNeeded(p);
                             }
                         }
@@ -249,22 +306,35 @@ public class TusBillingManager implements PurchasesUpdatedListener {
                             if (resSubs.getResponseCode() == BillingClient.BillingResponseCode.OK && subsPurchases != null) {
                                 for (Purchase p : subsPurchases) {
                                     if (p.getPurchaseState() == Purchase.PurchaseState.PURCHASED && hasMatchingProduct(p)) {
-                                        foundActive[0] = true;
+                                        String pid = extractBestProductId(p);
+                                        if (LIFETIME_PRODUCT_ID.equals(pid)) {
+                                            foundLifetime[0] = true;
+                                        } else {
+                                            foundSub[0] = true;
+                                            if (activeSubPid[0] == null) activeSubPid[0] = pid;
+                                        }
                                         acknowledgeIfNeeded(p);
                                     }
                                 }
                             }
 
-                            if (foundActive[0]) {
-                                setProUnlockedPersisted(true);
-                                notifyProStatus(true, false, "TUS Akademi PRO erişimi doğrulandı.");
+                            if (foundLifetime[0] || foundSub[0]) {
+                                String resolvedTier = foundLifetime[0] ? "lifetime" : "subscriber";
+                                String mergedTier = mergeTier(getProTierPersisted(), resolvedTier);
+                                String emitPid = "lifetime".equals(mergedTier) ? LIFETIME_PRODUCT_ID : activeSubPid[0];
+                                setProTierPersisted(mergedTier);
+                                notifyProStatus(true, false,
+                                    "lifetime".equals(mergedTier)
+                                        ? "TUS Akademi Ömür Boyu PRO erişimi doğrulandı."
+                                        : "TUS Akademi PRO abonelik erişimi doğrulandı.",
+                                    emitPid, mergedTier);
                             } else if (isProUnlockedPersisted()) {
                                 // Retain persisted entitlement only if Play couldn't verify offline; when online with empty result, honor local restore call cleanly
                                 if (notifyIfNotPro) {
-                                    notifyProStatus(false, false, "Bu Google Play hesabında aktif bir PRO abonelik veya Ömür Boyu paket bulunamadı.");
+                                    notifyProStatus(false, false, "Bu Google Play hesabında aktif bir PRO abonelik veya Ömür Boyu paket bulunamadı.", null, "free");
                                 }
                             } else if (notifyIfNotPro) {
-                                notifyProStatus(false, false, "Bu Google Play hesabında daha önce yapılmış bir satın alım bulunamadı.");
+                                notifyProStatus(false, false, "Bu Google Play hesabında daha önce yapılmış bir satın alım bulunamadı.", null, "free");
                             }
                         }
                     );
@@ -323,12 +393,19 @@ public class TusBillingManager implements PurchasesUpdatedListener {
                 .setProductDetailsParamsList(Collections.singletonList(pdParams.build()))
                 .build();
 
+            lastRequestedProductId = targetId;
             activity.runOnUiThread(() -> {
                 BillingResult flowRes = billingClient.launchBillingFlow(activity, flowParams);
                 int code = flowRes.getResponseCode();
                 if (code == BillingClient.BillingResponseCode.ITEM_ALREADY_OWNED) {
-                    setProUnlockedPersisted(true);
-                    notifyProStatus(true, false, "Bu paket Google Play hesabınızda zaten aktif! Erişiminiz açıldı.");
+                    String resolvedTier = resolveTierFromProductId(targetId);
+                    String mergedTier = mergeTier(getProTierPersisted(), resolvedTier);
+                    setProTierPersisted(mergedTier);
+                    notifyProStatus(true, false,
+                        "lifetime".equals(mergedTier)
+                            ? "Bu paket hesabınızda zaten aktif! Ömür Boyu PRO (Günde 3 Klinik Nöbet) açıldı."
+                            : "Bu abonelik Google Play hesabınızda zaten aktif! Erişiminiz açıldı.",
+                        targetId, mergedTier);
                 } else if (code != BillingClient.BillingResponseCode.OK) {
                     if (code == BillingClient.BillingResponseCode.USER_CANCELED) {
                         notifyProStatus(isProUnlockedPersisted(), true, "Satın alma işlemi iptal edildi.");
@@ -349,28 +426,46 @@ public class TusBillingManager implements PurchasesUpdatedListener {
         int code = billingResult.getResponseCode();
         if (code == BillingClient.BillingResponseCode.OK && purchases != null) {
             boolean unlockedAny = false;
+            boolean unlockedLifetime = false;
+            String unlockedPid = null;
             boolean pendingAny = false;
             for (Purchase purchase : purchases) {
                 if (!hasMatchingProduct(purchase)) continue;
                 if (purchase.getPurchaseState() == Purchase.PurchaseState.PURCHASED) {
                     acknowledgeIfNeeded(purchase);
+                    String pid = extractBestProductId(purchase);
+                    if (LIFETIME_PRODUCT_ID.equals(pid)) {
+                        unlockedLifetime = true;
+                        unlockedPid = LIFETIME_PRODUCT_ID;
+                    } else if (unlockedPid == null) {
+                        unlockedPid = pid;
+                    }
                     unlockedAny = true;
                 } else if (purchase.getPurchaseState() == Purchase.PurchaseState.PENDING) {
                     pendingAny = true;
                 }
             }
             if (unlockedAny) {
-                setProUnlockedPersisted(true);
+                String resolvedTier = unlockedLifetime ? "lifetime" : "subscriber";
+                String mergedTier = mergeTier(getProTierPersisted(), resolvedTier);
+                setProTierPersisted(mergedTier);
                 activity.triggerNativeHaptic("success");
-                notifyProStatus(true, false, "Tebrikler! TUS Vaka & Spot Akademi PRO erişiminiz başarıyla açıldı.");
+                notifyProStatus(true, false,
+                    "lifetime".equals(mergedTier)
+                        ? "Tebrikler! TUS Akademi Ömür Boyu PRO (Günde 3 Klinik Nöbet) erişiminiz açıldı."
+                        : "Tebrikler! TUS Akademi PRO aboneliğiniz (Günde 1 Klinik Nöbet) açıldı.",
+                    unlockedPid, mergedTier);
             } else if (pendingAny) {
                 notifyProStatus(isProUnlockedPersisted(), false, "Ödeme onayı bekleniyor. Google Play onayladığında erişiminiz otomatik açılacaktır.");
             }
         } else if (code == BillingClient.BillingResponseCode.USER_CANCELED) {
             notifyProStatus(isProUnlockedPersisted(), true, "Satın alma işlemi iptal edildi.");
         } else if (code == BillingClient.BillingResponseCode.ITEM_ALREADY_OWNED) {
-            setProUnlockedPersisted(true);
-            notifyProStatus(true, false, "Satın alımınız zaten mevcut! PRO erişiminiz aktif edildi.");
+            String resolvedTier = resolveTierFromProductId(lastRequestedProductId);
+            String mergedTier = mergeTier(getProTierPersisted(), resolvedTier);
+            if ("free".equals(mergedTier)) mergedTier = "subscriber";
+            setProTierPersisted(mergedTier);
+            notifyProStatus(true, false, "Satın alımınız zaten mevcut! PRO erişiminiz aktif edildi.", lastRequestedProductId, mergedTier);
         } else {
             notifyProStatus(
                 isProUnlockedPersisted(),
@@ -404,11 +499,22 @@ public class TusBillingManager implements PurchasesUpdatedListener {
     }
 
     private void notifyProStatus(boolean isPro, boolean cancelled, String message) {
+        notifyProStatus(isPro, cancelled, message, null, getProTierPersisted());
+    }
+
+    private void notifyProStatus(boolean isPro, boolean cancelled, String message, String productId, String proTier) {
         try {
+            String resolvedTier = ("lifetime".equals(proTier) || "subscriber".equals(proTier) || "free".equals(proTier))
+                ? proTier
+                : (isPro ? "subscriber" : "free");
             JSONObject payload = new JSONObject();
             payload.put("isPro", isPro);
+            payload.put("proTier", resolvedTier);
             payload.put("cancelled", cancelled);
             payload.put("message", message);
+            if (productId != null && !productId.isEmpty()) {
+                payload.put("productId", productId);
+            }
             activity.dispatchWebEvent("tus:proStatus", payload);
         } catch (Exception e) {
             Log.e(TAG, "notifyProStatus error", e);

@@ -7,6 +7,7 @@ import {
   Layers,
   Search,
   Sparkles,
+  Stethoscope,
   X,
 } from 'lucide-react';
 import {
@@ -19,8 +20,10 @@ import {
   VAKA_TOPIC_BY_ID,
 } from '../data/tusMedicalRepository';
 import { BRANCH_VISUALS } from '../data/branchVisuals';
-import { triggerHaptic } from '../services/nativeBridge';
+import { ProTier, triggerHaptic } from '../services/nativeBridge';
+import { getDoctorRank, getMedCaseQuotaStatus } from '../services/medcaseEngine';
 import {
+  getLocalDateString,
   getTusCountdownParts,
   TusStudyState,
 } from '../services/studyStorage';
@@ -30,6 +33,7 @@ export type StudyModeFilter = 'vaka' | 'cikmis' | 'spot';
 interface AnaSayfaScreenProps {
   studyState: TusStudyState;
   isPro: boolean;
+  proTier: ProTier;
   isLight: boolean;
   totalSolvedCount: number;
   priceLabel?: string;
@@ -46,18 +50,21 @@ interface AnaSayfaScreenProps {
       pearlId?: string;
     }
   ) => void;
+  onOpenNobet: () => void;
   onOpenPaywall: (reason?: string) => void;
 }
 
 export const AnaSayfaScreen: React.FC<AnaSayfaScreenProps> = React.memo(
   ({
     studyState,
+    proTier,
     isLight,
     selectedBranchForTopics,
     studyMode,
     onChangeStudyMode,
     onSelectBranchForTopics,
     onNavigateTab,
+    onOpenNobet,
   }) => {
     const [sessionTab, setSessionTab] = useState<'ALL' | 'TTBT' | 'KTBT'>('ALL');
     const [topicSearch, setTopicSearch] = useState('');
@@ -66,6 +73,14 @@ export const AnaSayfaScreen: React.FC<AnaSayfaScreenProps> = React.memo(
       () => getTusCountdownParts(studyState.targetTusDate),
       [studyState.targetTusDate]
     );
+
+    const medcaseSummary = useMemo(() => {
+      const todayStr = getLocalDateString();
+      const quota = getMedCaseQuotaStatus(studyState.medcase, proTier, todayStr);
+      const rank = getDoctorRank(studyState.medcase.xp);
+      const hasActive = Boolean(studyState.medcase.activeSession);
+      return { quota, rank, hasActive };
+    }, [studyState.medcase, proTier]);
 
     const solvedMaps = useMemo(() => {
       const vakaByBranch: Record<string, { solved: number; correct: number; wrong: number }> = {};
@@ -493,6 +508,55 @@ export const AnaSayfaScreen: React.FC<AnaSayfaScreenProps> = React.memo(
             />
           </div>
         </div>
+
+        {/* 1.5 Compact Daily Klinik Nöbet (MedCase Game) Entry Card */}
+        <button
+          type="button"
+          onClick={() => {
+            triggerHaptic('medium');
+            onOpenNobet();
+          }}
+          className={`w-full rounded-2xl border px-3.5 py-3 flex items-center justify-between gap-3 text-left transition active:scale-[0.985] ${
+            isLight
+              ? 'bg-gradient-to-r from-rose-50 via-orange-50/70 to-amber-50/60 border-rose-200/90 text-slate-900'
+              : 'bg-gradient-to-r from-rose-500/14 via-orange-500/10 to-amber-500/8 border-rose-400/30 text-slate-100'
+          }`}
+        >
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-rose-500 to-orange-500 text-white flex items-center justify-center shrink-0 shadow-xs">
+              <Stethoscope className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <span className="text-[13.5px] font-extrabold leading-tight">
+                  Klinik Nöbet
+                </span>
+                <span className="px-1.5 py-0.5 rounded-md bg-rose-600 text-white text-[9.5px] font-extrabold">
+                  {medcaseSummary.hasActive
+                    ? 'DEVAM ET'
+                    : proTier === 'free'
+                    ? medcaseSummary.quota.isFreeDemoExhausted
+                      ? 'PRO'
+                      : '1 DEMO'
+                    : `${medcaseSummary.quota.usedCount}/${medcaseSummary.quota.limit} BUGÜN`}
+                </span>
+              </div>
+              <div
+                className={`text-[11px] font-semibold mt-0.5 truncate ${
+                  isLight ? 'text-slate-600' : 'text-slate-300'
+                }`}
+              >
+                Lv.{medcaseSummary.rank.level} {medcaseSummary.rank.title} •{' '}
+                {proTier === 'lifetime'
+                  ? 'Günde 3 vaka açık'
+                  : proTier === 'subscriber'
+                  ? 'Günde 1 vaka (Ömür Boyu: 3)'
+                  : 'Canlı monitörlü acil vaka oyunu'}
+              </div>
+            </div>
+          </div>
+          <ChevronRight className="w-4.5 h-4.5 text-rose-500 shrink-0" />
+        </button>
 
         {/* 2. 3-Way Question Type Switcher */}
         <div

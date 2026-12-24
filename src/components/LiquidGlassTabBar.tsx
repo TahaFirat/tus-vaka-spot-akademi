@@ -11,19 +11,21 @@ interface LiquidGlassTabBarProps<T extends string> {
   tabs: GlassTabItem<T>[];
   activeId: T;
   isLight: boolean;
+  accent?: 'blue' | 'rose';
   onSelect: (id: T) => void;
 }
 
 /**
- * Grounded, Docked Translucent "Liquid Glass" Bottom Navigation Bar.
- * Anchored flush at the bottom of the locked app shell (never floats in mid-air over buttons)
- * while preserving the translucent frosted glass material, luminous sliding droplet lens,
- * and Telegram / iOS 26 style press-and-hold horizontal finger scrubbing with haptic detents.
+ * Floating iOS 26 "Liquid Glass Island" Bottom Navigation Bar.
+ * Reserves clean flex layout space at the bottom of the locked app shell (never overlaps
+ * or hides buttons inside <main>) while floating visually inside a frosted glass pill dock
+ * with luminous sliding droplet lens & Telegram/iOS press-and-hold finger scrubbing.
  */
 export function LiquidGlassTabBar<T extends string>({
   tabs,
   activeId,
   isLight,
+  accent = 'blue',
   onSelect,
 }: LiquidGlassTabBarProps<T>) {
   const trackRef = useRef<HTMLDivElement | null>(null);
@@ -53,7 +55,7 @@ export function LiquidGlassTabBar<T extends string>({
       const el = trackRef.current;
       if (!el || tabs.length === 0) return { frac: activeIndex, idx: activeIndex };
       const rect = el.getBoundingClientRect();
-      const pad = 4;
+      const pad = 5;
       const innerWidth = Math.max(1, rect.width - pad * 2);
       const slotWidth = innerWidth / tabs.length;
       const relX = Math.max(0, Math.min(innerWidth - 0.01, clientX - rect.left - pad));
@@ -138,16 +140,34 @@ export function LiquidGlassTabBar<T extends string>({
   const visualPos = dragFraction !== null ? dragFraction : activeIndex;
   const isScrubbing = isPressed && didDragRef.current;
 
+  const lensClass =
+    accent === 'rose'
+      ? isLight
+        ? 'liquid-glass-lens-rose-light'
+        : 'liquid-glass-lens-rose-dark'
+      : isLight
+      ? 'liquid-glass-lens-light'
+      : 'liquid-glass-lens-dark';
+
+  const activeTextClass =
+    accent === 'rose'
+      ? isLight
+        ? 'text-rose-600 font-extrabold scale-[1.03]'
+        : 'text-rose-300 font-extrabold scale-[1.03]'
+      : isLight
+      ? 'text-blue-600 font-extrabold scale-[1.03]'
+      : 'text-blue-300 font-extrabold scale-[1.03]';
+
   return (
     <nav
       aria-label="Ana Navigasyon"
-      className={`lg:hidden shrink-0 z-30 w-full border-t backdrop-blur-2xl pb-safe-dock pt-1.5 px-3 transition-colors ${
+      className={`lg:hidden shrink-0 z-30 w-full px-3.5 pt-1.5 pb-safe-dock transition-colors ${
         isLight
-          ? 'bg-white/82 border-slate-200/85 shadow-[0_-4px_20px_-6px_rgba(15,23,42,0.08)]'
-          : 'bg-[#0C1220]/84 border-white/10 shadow-[0_-6px_24px_-6px_rgba(0,0,0,0.5)]'
+          ? 'bg-gradient-to-t from-[#F6F8FC] via-[#F6F8FC]/95 to-transparent'
+          : 'bg-gradient-to-t from-[#0A0E17] via-[#0A0E17]/95 to-transparent'
       }`}
     >
-      {/* Grounded Translucent Glass Scrubbing Track */}
+      {/* Floating iOS 26 Glass Island Capsule */}
       <div
         ref={trackRef}
         onPointerDown={handlePointerDown}
@@ -155,20 +175,18 @@ export function LiquidGlassTabBar<T extends string>({
         onPointerUp={(e) => finishPointer(e, false)}
         onPointerCancel={(e) => finishPointer(e, true)}
         style={{ touchAction: 'none' }}
-        className={`relative w-full max-w-[420px] mx-auto h-[54px] rounded-2xl p-[4px] select-none transition-transform duration-150 ${
+        className={`relative w-full max-w-[400px] mx-auto h-[58px] rounded-[24px] p-[5px] backdrop-blur-2xl select-none transition-all duration-150 ${
           isLight
-            ? 'bg-slate-200/55 border border-white/80 shadow-[inset_0_1px_2px_rgba(15,23,42,0.06)]'
-            : 'bg-white/[0.06] border border-white/10 shadow-[inset_0_1px_2px_rgba(0,0,0,0.35)]'
+            ? 'bg-white/90 border border-slate-200/90 shadow-[0_10px_28px_-8px_rgba(15,23,42,0.16),0_2px_6px_-2px_rgba(15,23,42,0.06)]'
+            : 'bg-[#121A2D]/90 border border-white/14 shadow-[0_12px_32px_-8px_rgba(0,0,0,0.68),inset_0_1px_0_rgba(255,255,255,0.08)]'
         }`}
       >
         {/* Sliding Refractive Glass Droplet Lens */}
         <div
           aria-hidden="true"
-          className={`pointer-events-none absolute top-[4px] bottom-[4px] left-[4px] rounded-xl will-change-transform ${
-            isLight ? 'liquid-glass-lens-light' : 'liquid-glass-lens-dark'
-          }`}
+          className={`pointer-events-none absolute top-[5px] bottom-[5px] left-[5px] rounded-[19px] will-change-transform ${lensClass}`}
           style={{
-            width: `calc((100% - 8px) / ${count})`,
+            width: `calc((100% - 10px) / ${count})`,
             transform: `translate3d(${visualPos * 100}%, 0, 0) scale(${
               isPressed ? 1.04 : 1
             })`,
@@ -199,11 +217,9 @@ export function LiquidGlassTabBar<T extends string>({
                     onSelect(tab.id);
                   }
                 }}
-                className={`relative flex flex-col items-center justify-center gap-0.5 rounded-xl transition-all duration-150 ${
+                className={`relative flex flex-col items-center justify-center gap-0.5 rounded-[19px] transition-all duration-150 ${
                   isHighlighted
-                    ? isLight
-                      ? 'text-blue-600 font-extrabold scale-[1.03]'
-                      : 'text-blue-300 font-extrabold scale-[1.03]'
+                    ? activeTextClass
                     : isLight
                     ? 'text-slate-500 font-semibold'
                     : 'text-slate-400 font-semibold'

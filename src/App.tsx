@@ -6,11 +6,14 @@ import {
   CheckCircle2,
   Crown,
   Flame,
+  History,
   Layers,
   Moon,
+  Stethoscope,
   Sun,
   Target,
   Timer,
+  Trophy,
   X,
 } from 'lucide-react';
 import {
@@ -27,14 +30,18 @@ import {
   PRO_PRODUCT_ID,
   PRO_SIXMONTH_PRICE_LABEL,
   PRO_SIXMONTH_PRODUCT_ID,
-  loadPersistedProStatus,
+  ProTier,
+  loadPersistedProTier,
+  mergeProTiers,
+  normalizeProTier,
   notifyNativeAppReady,
   requestNativeEntitlementCheck,
-  savePersistedProStatus,
+  savePersistedProTier,
   syncNativeTheme,
   syncNativeWidgetSnapshot,
   triggerHaptic,
 } from './services/nativeBridge';
+import { getMedCaseQuotaStatus } from './services/medcaseEngine';
 import {
   calculateOsymNet,
   computeNextSrsEntry,
@@ -56,6 +63,7 @@ import { DogruYanlisScreen } from './components/DogruYanlisScreen';
 import { DenemeRehberScreen } from './components/DenemeRehberScreen';
 import { AnalizScreen } from './components/AnalizScreen';
 import { OdakModuScreen, OdakSubTab } from './components/OdakModuScreen';
+import { MedCaseScreen, NobetSubTab } from './components/MedCaseScreen';
 import { BeklenenSpotlarScreen } from './components/BeklenenSpotlarScreen';
 import { PaywallModal } from './components/PaywallModal';
 import { OnboardingModal } from './components/OnboardingModal';
@@ -89,10 +97,15 @@ export const App: React.FC = () => {
     loadStudyState().uiMode === 'odak' ? 'odak' : 'home'
   );
   const [odakSubTab, setOdakSubTab] = useState<OdakSubTab>('kronometre');
+  const [nobetSubTab, setNobetSubTab] = useState<NobetSubTab>('bugun');
+  const [nobetInPlay, setNobetInPlay] = useState<boolean>(false);
   const [focusedPearlId, setFocusedPearlId] = useState<string | null>(null);
   const [openedFromWidget, setOpenedFromWidget] = useState<boolean>(false);
 
-  const [isPro, setIsPro] = useState<boolean>(() => hasRedeemedGiftCoupon());
+  const [proTier, setProTier] = useState<ProTier>(() =>
+    hasRedeemedGiftCoupon() ? 'lifetime' : 'free'
+  );
+  const isPro = proTier !== 'free';
   const [selectedBranchForTopics, setSelectedBranchForTopics] =
     useState<TusBranchId | null>(null);
   const [homeStudyMode, setHomeStudyMode] = useState<StudyModeFilter>('vaka');
@@ -106,6 +119,9 @@ export const App: React.FC = () => {
   const [availableProductIds, setAvailableProductIds] = useState<string[] | null>(null);
   const [paywallOpen, setPaywallOpen] = useState<boolean>(false);
   const [paywallReason, setPaywallReason] = useState<string | undefined>(undefined);
+  const [paywallPreferredPlan, setPaywallPreferredPlan] = useState<
+    'sixmonths' | 'monthly' | 'lifetime' | undefined
+  >(undefined);
   const [proBannerVisible, setProBannerVisible] = useState<boolean>(false);
   const [replayOnboardingOpen, setReplayOnboardingOpen] = useState<boolean>(false);
   const [guideOpen, setGuideOpen] = useState<boolean>(false);
@@ -231,9 +247,9 @@ export const App: React.FC = () => {
   // Native StoreKit & Widget Deep-Link (`tusakademi://beklenen?id=exp-...`) Dinleyicisi
   useEffect(() => {
     let mounted = true;
-    loadPersistedProStatus().then((persisted) => {
-      if (mounted && persisted) {
-        setIsPro(true);
+    loadPersistedProTier().then((persistedTier) => {
+      if (mounted && persistedTier !== 'free') {
+        setProTier((cur) => mergeProTiers(cur, persistedTier));
       }
       requestNativeEntitlementCheck();
     });
@@ -241,8 +257,16 @@ export const App: React.FC = () => {
     const onNativeProStatus = (e: Event) => {
       const detail = (e as CustomEvent).detail || {};
       if (detail.isPro) {
-        setIsPro(true);
-        savePersistedProStatus(true);
+        const incomingTier = normalizeProTier(
+          detail.proTier,
+          true,
+          detail.productId ? String(detail.productId) : null
+        );
+        setProTier((cur) => {
+          const next = mergeProTiers(cur, incomingTier);
+          savePersistedProTier(next);
+          return next;
+        });
       }
     };
 
@@ -327,10 +351,17 @@ export const App: React.FC = () => {
     return { totalSolved, totalCorrect, totalWrong, net };
   }, [studyState.vakaAnswers, studyState.spotAnswers]);
 
-  const handleOpenPaywall = useCallback((reason?: string) => {
-    setPaywallReason(reason);
-    setPaywallOpen(true);
-  }, []);
+  const handleOpenPaywall = useCallback(
+    (
+      reason?: string,
+      preferredPlan?: 'sixmonths' | 'monthly' | 'lifetime'
+    ) => {
+      setPaywallReason(reason);
+      setPaywallPreferredPlan(preferredPlan);
+      setPaywallOpen(true);
+    },
+    []
+  );
 
   const handleOpenGuide = useCallback(
     (tab: 'puan' | 'dagilim' | 'sistem' = 'puan') => {
@@ -574,14 +605,15 @@ export const App: React.FC = () => {
     }));
   }, []);
 
-  const handleSwitchMode = useCallback((nextMode: 'akademi' | 'odak') => {
+  const handleSwitchMode = useCallback((nextMode: 'akademi' | 'odak' | 'nobet') => {
     triggerHaptic('medium');
     setStudyState((prev) => ({ ...prev, uiMode: nextMode }));
     if (nextMode === 'odak') {
       setActiveTab('odak');
-    } else {
+    } else if (nextMode === 'akademi') {
       setActiveTab((cur) => (cur === 'odak' ? 'home' : cur));
     }
+    document.getElementById('app-scroll-container')?.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
 
   const handleCompleteOnboarding = useCallback(
@@ -620,7 +652,7 @@ export const App: React.FC = () => {
       }
     ) => {
       setStudyState((prev) =>
-        prev.uiMode === 'odak' ? { ...prev, uiMode: 'akademi' } : prev
+        prev.uiMode !== 'akademi' ? { ...prev, uiMode: 'akademi' } : prev
       );
       if (tab === 'beklenen') {
         if (options?.pearlId) {
@@ -670,6 +702,12 @@ export const App: React.FC = () => {
 
   const isLightMode = studyState.theme === 'light';
   const isOdakMode = studyState.uiMode === 'odak';
+  const isNobetMode = studyState.uiMode === 'nobet';
+
+  const medcaseQuota = useMemo(
+    () => getMedCaseQuotaStatus(studyState.medcase, proTier, todayKey),
+    [studyState.medcase, proTier, todayKey]
+  );
 
   const akademiPrimaryTabs: Array<{
     id: 'home' | 'beklenen' | 'deneme' | 'analiz';
@@ -691,6 +729,16 @@ export const App: React.FC = () => {
     { id: 'konular', label: 'Konular', icon: <Layers className="w-5 h-5" /> },
     { id: 'analiz', label: 'Analiz', icon: <BarChart3 className="w-5 h-5" /> },
     { id: 'hedef', label: 'Hedef', icon: <Target className="w-5 h-5" /> },
+  ];
+
+  const nobetPrimaryTabs: Array<{
+    id: NobetSubTab;
+    label: string;
+    icon: React.ReactNode;
+  }> = [
+    { id: 'bugun', label: 'Bugün', icon: <Stethoscope className="w-5 h-5" /> },
+    { id: 'rozetler', label: 'Rozetler', icon: <Trophy className="w-5 h-5" /> },
+    { id: 'arsiv', label: 'Arşiv', icon: <History className="w-5 h-5" /> },
   ];
 
   const showOnboarding = !studyState.onboardingCompleted || replayOnboardingOpen;
@@ -715,172 +763,328 @@ export const App: React.FC = () => {
           : 'bg-[#0A0E17] text-slate-100'
       }`}
     >
-      {/* Sabit, Kilitli Üst Bar (Aşağı Kaydırırken Asla Kaymaz) */}
+      {/* Option A: Apple / iOS 26 Ferah Sabit Üst Bar (Mobilde 2 Ferah Satır, Masaüstünde Tek Temiz Satır) */}
       <header
-        className={`shrink-0 z-30 pt-safe border-b backdrop-blur-xl transition-colors ${
+        className={`shrink-0 z-30 pt-safe border-b backdrop-blur-2xl transition-colors ${
           isLightMode
-            ? 'bg-white/94 border-slate-200/80'
-            : 'bg-[#0C1220]/94 border-white/8'
+            ? 'bg-white/92 border-slate-200/80 shadow-[0_1px_12px_-4px_rgba(15,23,42,0.06)]'
+            : 'bg-[#0C1220]/92 border-white/8 shadow-[0_2px_16px_-6px_rgba(0,0,0,0.5)]'
         }`}
       >
-        <div className="max-w-4xl mx-auto h-12 sm:h-14 px-3 sm:px-5 flex items-center justify-between gap-2">
-          {/* Sol: Marka İkonu + Akademi / Odak Geçişi */}
-          <div className="flex items-center gap-2 shrink-0">
-            <img
-              src="/icon-192.png"
-              alt="TUS Akademi"
-              className="w-8 h-8 rounded-xl shadow-2xs object-cover shrink-0"
-            />
+        <div className="max-w-4xl mx-auto px-3.5 sm:px-5 pt-2 pb-2 lg:py-2.5 space-y-2 lg:space-y-0">
+          {/* Satır 1: Marka + (Masaüstünde Mod Geçişi & Sekmeler) + Tema & PRO */}
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <img
+                src="/icon-192.png"
+                alt="TUS Akademi"
+                className="w-7 h-7 sm:w-8 sm:h-8 rounded-xl shadow-2xs object-cover shrink-0"
+              />
+              <span className="text-[13.5px] sm:text-sm font-extrabold tracking-tight truncate">
+                TUS Akademi
+              </span>
 
-            <div
-              className={`inline-flex rounded-xl p-0.5 ${
-                isLightMode ? 'bg-slate-100' : 'bg-white/[0.07]'
-              }`}
-              role="group"
-              aria-label="Çalışma Modu"
-            >
+              {/* Masaüstü (lg+) Kayan Mod Geçişi */}
+              <div
+                className={`hidden lg:grid relative grid-cols-3 p-1 rounded-2xl ml-2 w-[264px] shrink-0 ${
+                  isLightMode ? 'bg-slate-100/95' : 'bg-white/[0.06]'
+                }`}
+                role="group"
+                aria-label="Çalışma Modu"
+              >
+                <div
+                  aria-hidden="true"
+                  className={`pointer-events-none absolute top-1 bottom-1 left-1 rounded-xl shadow-xs transition-all duration-250 ease-out ${
+                    isNobetMode ? 'bg-rose-600' : 'bg-blue-600'
+                  }`}
+                  style={{
+                    width: 'calc((100% - 8px) / 3)',
+                    transform: `translate3d(${(isNobetMode ? 2 : isOdakMode ? 1 : 0) * 100}%, 0, 0)`,
+                  }}
+                />
+                <button
+                  type="button"
+                  onClick={() => handleSwitchMode('akademi')}
+                  className={`relative z-10 h-7 rounded-xl text-xs font-extrabold transition whitespace-nowrap ${
+                    !isOdakMode && !isNobetMode
+                      ? 'text-white'
+                      : isLightMode
+                      ? 'text-slate-600 hover:text-slate-900'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  Akademi
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSwitchMode('odak')}
+                  className={`relative z-10 h-7 rounded-xl text-xs font-extrabold inline-flex items-center justify-center gap-1 transition whitespace-nowrap ${
+                    isOdakMode
+                      ? 'text-white'
+                      : isLightMode
+                      ? 'text-slate-600 hover:text-slate-900'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  <Timer className="w-3.5 h-3.5 shrink-0" />
+                  <span>Odak</span>
+                  {studyState.activeTimer.running && (
+                    <span className="w-1.5 h-1.5 rounded-full bg-amber-300 animate-pulse" />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSwitchMode('nobet')}
+                  className={`relative z-10 h-7 rounded-xl text-xs font-extrabold inline-flex items-center justify-center gap-1 transition whitespace-nowrap ${
+                    isNobetMode
+                      ? 'text-white'
+                      : isLightMode
+                      ? 'text-slate-600 hover:text-slate-900'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  <Stethoscope className="w-3.5 h-3.5 shrink-0" />
+                  <span>Nöbet</span>
+                  {medcaseQuota.remaining > 0 && (
+                    <span
+                      className={`px-1 rounded-md text-[9.5px] leading-tight tabular-nums ${
+                        isNobetMode
+                          ? 'bg-white/25 text-white'
+                          : isLightMode
+                          ? 'bg-rose-100 text-rose-700'
+                          : 'bg-rose-500/20 text-rose-300'
+                      }`}
+                    >
+                      {medcaseQuota.remaining}
+                    </span>
+                  )}
+                </button>
+              </div>
+            </div>
+
+            {/* Geniş Ekran (iPad / Masaüstü) Temiz Sekmeler */}
+            <div className="hidden lg:flex items-center gap-1">
+              {isNobetMode
+                ? nobetPrimaryTabs.map((tab) => {
+                    const active = nobetSubTab === tab.id;
+                    return (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() => {
+                          triggerHaptic('light');
+                          setNobetSubTab(tab.id);
+                        }}
+                        className={`h-9 px-3.5 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5 transition whitespace-nowrap ${
+                          active
+                            ? 'bg-rose-600 text-white'
+                            : isLightMode
+                            ? 'text-slate-600 hover:bg-slate-100'
+                            : 'text-slate-300 hover:bg-white/8'
+                        }`}
+                      >
+                        {tab.icon}
+                        <span>{tab.label}</span>
+                      </button>
+                    );
+                  })
+                : isOdakMode
+                ? odakPrimaryTabs.map((tab) => {
+                    const active = odakSubTab === tab.id;
+                    return (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() => {
+                          triggerHaptic('light');
+                          setOdakSubTab(tab.id);
+                        }}
+                        className={`h-9 px-3.5 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5 transition whitespace-nowrap ${
+                          active
+                            ? 'bg-blue-600 text-white'
+                            : isLightMode
+                            ? 'text-slate-600 hover:bg-slate-100'
+                            : 'text-slate-300 hover:bg-white/8'
+                        }`}
+                      >
+                        {tab.icon}
+                        <span>{tab.label}</span>
+                      </button>
+                    );
+                  })
+                : akademiPrimaryTabs.map((tab) => {
+                    const active =
+                      tab.id === 'home' ? isDerslerActive : activeTab === tab.id;
+                    return (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() => {
+                          triggerHaptic('light');
+                          if (tab.id === 'beklenen') {
+                            handleNavigateTab('beklenen');
+                          } else if (tab.id === 'home') {
+                            setSelectedBranchForTopics(null);
+                            setActiveTab('home');
+                          } else {
+                            setActiveTab(tab.id);
+                          }
+                        }}
+                        className={`h-9 px-3.5 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5 transition whitespace-nowrap ${
+                          active
+                            ? 'bg-blue-600 text-white'
+                            : isLightMode
+                            ? 'text-slate-600 hover:bg-slate-100'
+                            : 'text-slate-300 hover:bg-white/8'
+                        }`}
+                      >
+                        {tab.icon}
+                        <span>{tab.label}</span>
+                      </button>
+                    );
+                  })}
+            </div>
+
+            {/* Sağ: Sade Yuvarlak iOS Tema + PRO Hapı */}
+            <div className="flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
-                onClick={() => handleSwitchMode('akademi')}
-                className={`h-8 px-3 rounded-lg text-xs font-extrabold transition whitespace-nowrap ${
-                  !isOdakMode
-                    ? 'bg-blue-600 text-white shadow-2xs'
-                    : isLightMode
-                    ? 'text-slate-600 hover:text-slate-900'
-                    : 'text-slate-400 hover:text-slate-200'
+                onClick={() => {
+                  triggerHaptic('light');
+                  setStudyState((prev) => ({
+                    ...prev,
+                    theme: prev.theme === 'dark' ? 'light' : 'dark',
+                  }));
+                }}
+                aria-label="Tema Değiştir"
+                className={`w-8 h-8 rounded-full flex items-center justify-center transition ${
+                  isLightMode
+                    ? 'bg-slate-100 hover:bg-slate-200/80 text-slate-600'
+                    : 'bg-white/8 hover:bg-white/14 text-amber-300'
                 }`}
               >
-                Akademi
-              </button>
-              <button
-                type="button"
-                onClick={() => handleSwitchMode('odak')}
-                className={`h-8 px-3 rounded-lg text-xs font-extrabold inline-flex items-center gap-1 transition whitespace-nowrap ${
-                  isOdakMode
-                    ? 'bg-blue-600 text-white shadow-2xs'
-                    : isLightMode
-                    ? 'text-slate-600 hover:text-slate-900'
-                    : 'text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                <Timer className="w-3.5 h-3.5" />
-                <span>Odak</span>
-                {studyState.activeTimer.running && (
-                  <span className="w-1.5 h-1.5 rounded-full bg-amber-300" />
+                {isLightMode ? (
+                  <Moon className="w-4 h-4" />
+                ) : (
+                  <Sun className="w-4 h-4" />
                 )}
               </button>
+
+              {!isOdakMode &&
+                (isPro ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('light');
+                      setProBannerVisible((v) => !v);
+                    }}
+                    className={`h-8 px-3 rounded-full text-[11px] font-black whitespace-nowrap shrink-0 transition ${
+                      isLightMode
+                        ? 'bg-blue-50 text-blue-700 border border-blue-200'
+                        : 'bg-blue-500/15 text-blue-300 border border-blue-400/30'
+                    }`}
+                  >
+                    PRO
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('medium');
+                      handleOpenPaywall();
+                    }}
+                    className="h-8 px-3 rounded-full bg-blue-600 hover:bg-blue-500 text-white text-[11px] font-black inline-flex items-center gap-1 whitespace-nowrap shrink-0 shadow-2xs transition"
+                  >
+                    <Crown className="w-3.5 h-3.5 shrink-0" />
+                    <span>PRO</span>
+                  </button>
+                ))}
             </div>
           </div>
 
-          {/* Geniş Ekran (iPad / Masaüstü) 4 Temiz Sekme */}
-          <div className="hidden lg:flex items-center gap-1">
-            {isOdakMode
-              ? odakPrimaryTabs.map((tab) => {
-                  const active = odakSubTab === tab.id;
-                  return (
-                    <button
-                      key={tab.id}
-                      type="button"
-                      onClick={() => {
-                        triggerHaptic('light');
-                        setOdakSubTab(tab.id);
-                      }}
-                      className={`h-9 px-3.5 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5 transition whitespace-nowrap ${
-                        active
-                          ? 'bg-blue-600 text-white'
-                          : isLightMode
-                          ? 'text-slate-600 hover:bg-slate-100'
-                          : 'text-slate-300 hover:bg-white/8'
-                      }`}
-                    >
-                      {tab.icon}
-                      <span>{tab.label}</span>
-                    </button>
-                  );
-                })
-              : akademiPrimaryTabs.map((tab) => {
-                  const active =
-                    tab.id === 'home' ? isDerslerActive : activeTab === tab.id;
-                  return (
-                    <button
-                      key={tab.id}
-                      type="button"
-                      onClick={() => {
-                        triggerHaptic('light');
-                        if (tab.id === 'beklenen') {
-                          handleNavigateTab('beklenen');
-                        } else if (tab.id === 'home') {
-                          setSelectedBranchForTopics(null);
-                          setActiveTab('home');
-                        } else {
-                          setActiveTab(tab.id);
-                        }
-                      }}
-                      className={`h-9 px-3.5 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5 transition whitespace-nowrap ${
-                        active
-                          ? 'bg-blue-600 text-white'
-                          : isLightMode
-                          ? 'text-slate-600 hover:bg-slate-100'
-                          : 'text-slate-300 hover:bg-white/8'
-                      }`}
-                    >
-                      {tab.icon}
-                      <span>{tab.label}</span>
-                    </button>
-                  );
-                })}
-          </div>
+          {/* Satır 2 (Sadece Mobil < lg): Tam Genişlikte Kayan iOS 26 Mod Şeridi (Sıfır Sıkışma!) */}
+          <div
+            className={`lg:hidden relative grid grid-cols-3 p-1 rounded-2xl ${
+              isLightMode
+                ? 'bg-slate-100/95 border border-slate-200/60'
+                : 'bg-white/[0.06] border border-white/8'
+            }`}
+            role="group"
+            aria-label="Çalışma Modu"
+          >
+            <div
+              aria-hidden="true"
+              className={`pointer-events-none absolute top-1 bottom-1 left-1 rounded-xl shadow-xs transition-all duration-250 ease-out ${
+                isNobetMode
+                  ? 'bg-rose-600 shadow-rose-600/25'
+                  : 'bg-blue-600 shadow-blue-600/25'
+              }`}
+              style={{
+                width: 'calc((100% - 8px) / 3)',
+                transform: `translate3d(${(isNobetMode ? 2 : isOdakMode ? 1 : 0) * 100}%, 0, 0)`,
+              }}
+            />
 
-          {/* Sağ: Sadece Tema ve PRO (Sıfır Kalabalık, Rahat Boyut) */}
-          <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
-              onClick={() => {
-                triggerHaptic('light');
-                setStudyState((prev) => ({
-                  ...prev,
-                  theme: prev.theme === 'dark' ? 'light' : 'dark',
-                }));
-              }}
-              aria-label="Tema Değiştir"
-              className={`w-9 h-9 rounded-xl flex items-center justify-center transition ${
-                isLightMode
-                  ? 'bg-slate-100 hover:bg-slate-200/80 text-slate-700'
-                  : 'bg-white/8 hover:bg-white/12 text-amber-300'
+              onClick={() => handleSwitchMode('akademi')}
+              className={`relative z-10 h-8 rounded-xl text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition whitespace-nowrap ${
+                !isOdakMode && !isNobetMode
+                  ? 'text-white'
+                  : isLightMode
+                  ? 'text-slate-600 hover:text-slate-900'
+                  : 'text-slate-400 hover:text-slate-200'
               }`}
             >
-              {isLightMode ? (
-                <Moon className="w-4 h-4" />
-              ) : (
-                <Sun className="w-4 h-4" />
+              <BookOpen className="w-3.5 h-3.5 shrink-0" />
+              <span>Akademi</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => handleSwitchMode('odak')}
+              className={`relative z-10 h-8 rounded-xl text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition whitespace-nowrap ${
+                isOdakMode
+                  ? 'text-white'
+                  : isLightMode
+                  ? 'text-slate-600 hover:text-slate-900'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <Timer className="w-3.5 h-3.5 shrink-0" />
+              <span>Odak</span>
+              {studyState.activeTimer.running && (
+                <span className="w-1.5 h-1.5 rounded-full bg-amber-300 animate-pulse" />
               )}
             </button>
 
-            {!isOdakMode &&
-              (isPro ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    triggerHaptic('light');
-                    setProBannerVisible((v) => !v);
-                  }}
-                  className="h-9 px-3 rounded-xl bg-blue-600/12 text-blue-600 dark:text-blue-300 text-xs font-extrabold whitespace-nowrap shrink-0 transition"
+            <button
+              type="button"
+              onClick={() => handleSwitchMode('nobet')}
+              className={`relative z-10 h-8 rounded-xl text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition whitespace-nowrap ${
+                isNobetMode
+                  ? 'text-white'
+                  : isLightMode
+                  ? 'text-slate-600 hover:text-slate-900'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <Stethoscope className="w-3.5 h-3.5 shrink-0" />
+              <span>Nöbet</span>
+              {medcaseQuota.remaining > 0 && (
+                <span
+                  className={`px-1.5 py-0.5 rounded-md text-[10px] leading-none font-black tabular-nums ${
+                    isNobetMode
+                      ? 'bg-white/25 text-white'
+                      : isLightMode
+                      ? 'bg-rose-100 text-rose-700'
+                      : 'bg-rose-500/20 text-rose-300'
+                  }`}
                 >
-                  PRO
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => {
-                    triggerHaptic('medium');
-                    handleOpenPaywall();
-                  }}
-                  className="h-9 px-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-extrabold inline-flex items-center gap-1 whitespace-nowrap shrink-0 shadow-2xs transition"
-                >
-                  <Crown className="w-3.5 h-3.5 shrink-0" />
-                  <span>PRO</span>
-                </button>
-              ))}
+                  {medcaseQuota.remaining}
+                </span>
+              )}
+            </button>
           </div>
         </div>
       </header>
@@ -902,23 +1106,62 @@ export const App: React.FC = () => {
             <div className="flex items-center gap-2 min-w-0">
               <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
               <span className="font-semibold">
-                <strong>PRO Aktif:</strong>{' '}
-                {TOTAL_INTERACTIVE_TUS_ITEMS.toLocaleString('tr-TR')}+ Vaka & D/Y Spot sınırsız açık.
+                <strong>{proTier === 'lifetime' ? 'Ömür Boyu PRO' : 'PRO Aktif'}:</strong>{' '}
+                {TOTAL_INTERACTIVE_TUS_ITEMS.toLocaleString('tr-TR')}+ soru açık •{' '}
+                {proTier === 'lifetime'
+                  ? 'Günde 3 Klinik Nöbet'
+                  : 'Günde 1 Klinik Nöbet'}
               </span>
             </div>
-            <button
-              type="button"
-              onClick={() => setProBannerVisible(false)}
-              className="p-1 rounded-lg opacity-70 hover:opacity-100 shrink-0"
-              aria-label="Kapat"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
+            <div className="flex items-center gap-1.5 shrink-0">
+              {proTier === 'subscriber' && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleOpenPaywall(
+                      'Ömür Boyu PRO’ya geçerek günde 3 Klinik Nöbet vakası aç!',
+                      'lifetime'
+                    )
+                  }
+                  className="px-2 py-1 rounded-lg bg-amber-500 text-white text-[10.5px] font-extrabold whitespace-nowrap"
+                >
+                  3/gün Aç
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setProBannerVisible(false)}
+                className="p-1 rounded-lg opacity-70 hover:opacity-100 shrink-0"
+                aria-label="Kapat"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
           </div>
         )}
 
-        <div key={`${isOdakMode ? 'odak-' + odakSubTab : activeTab}`} className="animate-page-enter space-y-3">
-          {isOdakMode ? (
+        <div
+          key={`${
+            isNobetMode
+              ? 'nobet-' + nobetSubTab
+              : isOdakMode
+              ? 'odak-' + odakSubTab
+              : activeTab
+          }`}
+          className="animate-page-enter space-y-3"
+        >
+          {isNobetMode ? (
+            <MedCaseScreen
+              studyState={studyState}
+              proTier={proTier}
+              isLight={isLightMode}
+              activeSubTab={nobetSubTab}
+              onChangeSubTab={setNobetSubTab}
+              onUpdateStudyState={setStudyState}
+              onOpenPaywall={handleOpenPaywall}
+              onActivePlayChange={setNobetInPlay}
+            />
+          ) : isOdakMode ? (
             <OdakModuScreen
               studyState={studyState}
               isLight={isLightMode}
@@ -933,6 +1176,7 @@ export const App: React.FC = () => {
                 <AnaSayfaScreen
                   studyState={studyState}
                   isPro={isPro}
+                  proTier={proTier}
                   isLight={isLightMode}
                   totalSolvedCount={summaryStats.totalSolved}
                   priceLabel={proPriceLabel}
@@ -941,6 +1185,7 @@ export const App: React.FC = () => {
                   onChangeStudyMode={setHomeStudyMode}
                   onSelectBranchForTopics={setSelectedBranchForTopics}
                   onNavigateTab={handleNavigateTab}
+                  onOpenNobet={() => handleSwitchMode('nobet')}
                   onOpenPaywall={handleOpenPaywall}
                 />
               )}
@@ -1088,7 +1333,7 @@ export const App: React.FC = () => {
                   onJumpToMistakes={handleJumpToMistakes}
                   onOpenPaywall={handleOpenPaywall}
                   onCouponUnlocked={() => {
-                    setIsPro(true);
+                    setProTier('lifetime');
                     setProBannerVisible(true);
                   }}
                   onOpenGuide={handleOpenGuide}
@@ -1101,12 +1346,26 @@ export const App: React.FC = () => {
         </div>
       </main>
 
-      {/* Yere Oturan, Şeffaf ve Basılı Tutup Kaydırılabilir "Liquid Glass" Alt Navigasyon Çubuğu */}
-      {isOdakMode ? (
+      {/* Option A: Floating iOS 26 "Liquid Glass Island" Alt Navigasyon Çubuğu */}
+      {isNobetMode ? (
+        !nobetInPlay && (
+          <LiquidGlassTabBar
+            tabs={nobetPrimaryTabs}
+            activeId={nobetSubTab}
+            isLight={isLightMode}
+            accent="rose"
+            onSelect={(tabId) => {
+              setNobetSubTab(tabId);
+              scrollAppToTop();
+            }}
+          />
+        )
+      ) : isOdakMode ? (
         <LiquidGlassTabBar
           tabs={odakPrimaryTabs}
           activeId={odakSubTab}
           isLight={isLightMode}
+          accent="blue"
           onSelect={(tabId) => {
             setOdakSubTab(tabId);
             scrollAppToTop();
@@ -1117,6 +1376,7 @@ export const App: React.FC = () => {
           tabs={akademiPrimaryTabs}
           activeId={isDerslerActive ? 'home' : (activeTab as 'home' | 'beklenen' | 'deneme' | 'analiz')}
           isLight={isLightMode}
+          accent="blue"
           onSelect={(tabId) => {
             if (tabId === 'beklenen') {
               handleNavigateTab('beklenen');
@@ -1154,10 +1414,12 @@ export const App: React.FC = () => {
       <PaywallModal
         isOpen={paywallOpen}
         onClose={() => setPaywallOpen(false)}
-        onUnlocked={() => {
-          setIsPro(true);
+        onUnlocked={(unlockedTier) => {
+          setProTier((cur) => mergeProTiers(cur, unlockedTier));
           setProBannerVisible(true);
         }}
+        currentProTier={proTier}
+        preferredPlan={paywallPreferredPlan}
         totalSolvedCount={totalFreeQuestionsUsed}
         reasonMessage={paywallReason}
         priceLabel={proPriceLabel}

@@ -13,6 +13,44 @@ export const PRO_PRICE_LABEL = '999,99 ₺';
 export const PRO_SIXMONTH_PRICE_LABEL = '599,99 ₺';
 export const PRO_MONTHLY_PRICE_LABEL = '149,99 ₺';
 export const PRO_STORAGE_KEY = 'tus_akademi_pro_unlocked_v1';
+export const PRO_TIER_STORAGE_KEY = 'tus_akademi_pro_tier_v1';
+
+export type ProTier = 'free' | 'subscriber' | 'lifetime';
+
+export const MEDCASE_FREE_DEMO_LIMIT = 1;
+export const MEDCASE_DAILY_LIMIT_SUBSCRIBER = 1;
+export const MEDCASE_DAILY_LIMIT_LIFETIME = 3;
+
+export function resolveProTierFromProductId(productId?: string | null): ProTier {
+  if (!productId) return 'free';
+  if (productId === PRO_PRODUCT_ID) return 'lifetime';
+  if (
+    productId === PRO_MONTHLY_PRODUCT_ID ||
+    productId === PRO_SIXMONTH_PRODUCT_ID
+  ) {
+    return 'subscriber';
+  }
+  return 'free';
+}
+
+export function normalizeProTier(
+  rawTier?: unknown,
+  fallbackIsPro?: boolean,
+  productId?: string | null
+): ProTier {
+  if (rawTier === 'lifetime' || rawTier === 'subscriber' || rawTier === 'free') {
+    return rawTier;
+  }
+  const byPid = resolveProTierFromProductId(productId);
+  if (byPid !== 'free') return byPid;
+  return fallbackIsPro ? 'subscriber' : 'free';
+}
+
+export function mergeProTiers(a: ProTier, b: ProTier): ProTier {
+  if (a === 'lifetime' || b === 'lifetime') return 'lifetime';
+  if (a === 'subscriber' || b === 'subscriber') return 'subscriber';
+  return 'free';
+}
 
 export type NativePlatform = 'ios' | 'android' | 'web';
 
@@ -77,20 +115,51 @@ export async function triggerHaptic(
 }
 
 export async function loadPersistedProStatus(): Promise<boolean> {
-  try {
-    if (typeof window !== 'undefined' && localStorage.getItem(PRO_STORAGE_KEY) === 'true') {
-      return true;
-    }
-  } catch {
-    // Fallback
-  }
-  return false;
+  const tier = await loadPersistedProTier();
+  return tier !== 'free';
 }
 
 export async function savePersistedProStatus(unlocked: boolean): Promise<void> {
   try {
     if (typeof window !== 'undefined') {
       localStorage.setItem(PRO_STORAGE_KEY, unlocked ? 'true' : 'false');
+      if (!unlocked) {
+        localStorage.setItem(PRO_TIER_STORAGE_KEY, 'free');
+      } else if (!localStorage.getItem(PRO_TIER_STORAGE_KEY)) {
+        localStorage.setItem(PRO_TIER_STORAGE_KEY, 'subscriber');
+      }
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export async function loadPersistedProTier(): Promise<ProTier> {
+  try {
+    if (typeof window !== 'undefined') {
+      const storedTier = localStorage.getItem(PRO_TIER_STORAGE_KEY);
+      if (
+        storedTier === 'lifetime' ||
+        storedTier === 'subscriber' ||
+        storedTier === 'free'
+      ) {
+        return storedTier;
+      }
+      if (localStorage.getItem(PRO_STORAGE_KEY) === 'true') {
+        return 'subscriber';
+      }
+    }
+  } catch {
+    // Fallback
+  }
+  return 'free';
+}
+
+export async function savePersistedProTier(tier: ProTier): Promise<void> {
+  try {
+    if (typeof window !== 'undefined') {
+      localStorage.setItem(PRO_TIER_STORAGE_KEY, tier);
+      localStorage.setItem(PRO_STORAGE_KEY, tier !== 'free' ? 'true' : 'false');
     }
   } catch {
     // Ignore storage errors
@@ -308,6 +377,8 @@ export async function purchaseLifetimePro(
   success: boolean;
   cancelled?: boolean;
   message: string;
+  proTier?: ProTier;
+  productId?: string;
 }> {
   const handler = getNativeHandler();
   const storeName = getNativePlatform() === 'android' ? 'Google Play' : 'Apple StoreKit';
@@ -333,13 +404,24 @@ export async function purchaseLifetimePro(
         window.removeEventListener('tus:proStatus', onProEvent as EventListener);
         const detail = (e as CustomEvent).detail || {};
         if (detail.isPro) {
-          await savePersistedProStatus(true);
+          const existing = await loadPersistedProTier();
+          const incoming = normalizeProTier(
+            detail.proTier,
+            true,
+            detail.productId ? String(detail.productId) : selectedProductId
+          );
+          const nextTier = mergeProTiers(existing, incoming);
+          await savePersistedProTier(nextTier);
           await triggerHaptic('success');
           resolve({
             success: true,
+            proTier: nextTier,
+            productId: detail.productId ? String(detail.productId) : selectedProductId,
             message:
               detail.message ||
-              'TUS Vaka & Spot Akademi PRO erişiminiz başarıyla aktif edildi!',
+              (nextTier === 'lifetime'
+                ? 'TUS Akademi Ömür Boyu PRO (Günde 3 Klinik Nöbet) aktif edildi!'
+                : 'TUS Akademi PRO aboneliğiniz (Günde 1 Klinik Nöbet) aktif edildi!'),
           });
         } else {
           resolve({
@@ -358,30 +440,41 @@ export async function purchaseLifetimePro(
     });
   }
 
-  // Web / Desktop Preview Simulation
+  // Web / Desktop Preview Simulation (honors exact selectedProductId tier!)
   await new Promise((r) => setTimeout(r, 650));
-  await savePersistedProStatus(true);
+  const existingTier = await loadPersistedProTier();
+  const purchasedTier = resolveProTierFromProductId(selectedProductId);
+  const nextTier = mergeProTiers(existingTier, purchasedTier === 'free' ? 'subscriber' : purchasedTier);
+  await savePersistedProTier(nextTier);
   await triggerHaptic('success');
+  const simMessage =
+    nextTier === 'lifetime'
+      ? 'TUS Akademi Ömür Boyu PRO (Günde 3 Klinik Nöbet) aktif edildi!'
+      : 'TUS Akademi PRO aboneliğiniz (Günde 1 Klinik Nöbet) aktif edildi!';
   if (typeof window !== 'undefined') {
     window.dispatchEvent(
       new CustomEvent('tus:proStatus', {
         detail: {
           isPro: true,
+          proTier: nextTier,
           productId: selectedProductId,
-          message: 'TUS Akademi PRO tam erişim başarıyla açıldı!',
+          message: simMessage,
         },
       })
     );
   }
   return {
     success: true,
-    message: 'TUS Vaka & Spot Akademi PRO erişiminiz başarıyla aktif edildi!',
+    proTier: nextTier,
+    productId: selectedProductId,
+    message: simMessage,
   };
 }
 
 export async function restoreLifetimePro(): Promise<{
   success: boolean;
   message: string;
+  proTier?: ProTier;
 }> {
   const handler = getNativeHandler();
   const accountName = getNativePlatform() === 'android' ? 'Google Play' : 'Apple';
@@ -393,12 +486,14 @@ export async function restoreLifetimePro(): Promise<{
         if (settled) return;
         settled = true;
         window.removeEventListener('tus:proStatus', onRestoreEvent as EventListener);
-        const alreadyPro = await loadPersistedProStatus();
+        const alreadyTier = await loadPersistedProTier();
         resolve({
-          success: alreadyPro,
-          message: alreadyPro
-            ? 'Önceki satın alımınız başarıyla geri yüklendi!'
-            : `Bu ${accountName} hesabında daha önce yapılmış bir satın alım bulunamadı.`,
+          success: alreadyTier !== 'free',
+          proTier: alreadyTier,
+          message:
+            alreadyTier !== 'free'
+              ? 'Önceki satın alımınız başarıyla geri yüklendi!'
+              : `Bu ${accountName} hesabında daha önce yapılmış bir satın alım bulunamadı.`,
         });
       }, 30000);
 
@@ -409,15 +504,28 @@ export async function restoreLifetimePro(): Promise<{
         window.removeEventListener('tus:proStatus', onRestoreEvent as EventListener);
         const detail = (e as CustomEvent).detail || {};
         if (detail.isPro) {
-          await savePersistedProStatus(true);
+          const existing = await loadPersistedProTier();
+          const incoming = normalizeProTier(
+            detail.proTier,
+            true,
+            detail.productId ? String(detail.productId) : null
+          );
+          const nextTier = mergeProTiers(existing, incoming);
+          await savePersistedProTier(nextTier);
           await triggerHaptic('success');
           resolve({
             success: true,
-            message: detail.message || 'Ömür Boyu Pro erişiminiz başarıyla geri yüklendi!',
+            proTier: nextTier,
+            message:
+              detail.message ||
+              (nextTier === 'lifetime'
+                ? 'Ömür Boyu PRO erişiminiz (Günde 3 Klinik Nöbet) başarıyla geri yüklendi!'
+                : 'PRO abonelik erişiminiz (Günde 1 Klinik Nöbet) başarıyla geri yüklendi!'),
           });
         } else {
           resolve({
             success: false,
+            proTier: 'free',
             message:
               detail.message ||
               `Bu ${accountName} hesabı ile ilişkili aktif bir satın alım bulunamadı.`,
@@ -434,15 +542,20 @@ export async function restoreLifetimePro(): Promise<{
   }
 
   // Web fallback check
-  const persisted = await loadPersistedProStatus();
-  if (persisted) {
+  const persistedTier = await loadPersistedProTier();
+  if (persistedTier !== 'free') {
     return {
       success: true,
-      message: 'Ömür Boyu Pro erişiminiz başarıyla doğrulandı ve geri yüklendi.',
+      proTier: persistedTier,
+      message:
+        persistedTier === 'lifetime'
+          ? 'Ömür Boyu PRO erişiminiz başarıyla doğrulandı ve geri yüklendi.'
+          : 'PRO abonelik erişiminiz başarıyla doğrulandı ve geri yüklendi.',
     };
   }
   return {
     success: false,
+    proTier: 'free',
     message: 'Daha önce kaydedilmiş bir satın alım bulunamadı.',
   };
 }

@@ -1,4 +1,6 @@
 import { OptionLetter, TusBranchId } from '../data/tusTypes';
+import { MedCaseProgressState } from '../data/medcase/medcaseTypes';
+import { DEFAULT_MEDCASE_STATE } from './medcaseEngine';
 
 export interface VakaAnswerRecord {
   selected: OptionLetter;
@@ -184,7 +186,7 @@ export interface TusStudyState {
   targetTusDate: string;
   theme: 'dark' | 'light';
   // v1.4 Dual Mode, Unseen Preferences, Konu/Tur, Leitner SRS & Kronometre
-  uiMode: 'akademi' | 'odak';
+  uiMode: 'akademi' | 'odak' | 'nobet';
   vakaBranchPref: 'ALL' | TusBranchId;
   twinBranchPref: 'ALL' | TusBranchId;
   twinYearPref: TwinYearFilter;
@@ -199,6 +201,7 @@ export interface TusStudyState {
   onboardingCompleted: boolean;
   pinnedWidgetPearlId: string | null;
   savedExpectedPearlIds: string[];
+  medcase: MedCaseProgressState;
 }
 
 const STORAGE_KEY = 'tus_vaka_spot_akademi_state_v1';
@@ -250,6 +253,7 @@ export const DEFAULT_STUDY_STATE: TusStudyState = {
   onboardingCompleted: false,
   pinnedWidgetPearlId: null,
   savedExpectedPearlIds: [],
+  medcase: DEFAULT_MEDCASE_STATE,
 };
 
 export function loadStudyState(): TusStudyState {
@@ -293,6 +297,77 @@ export function loadStudyState(): TusStudyState {
         ? getNextActiveTusDate()
         : migratedDate;
 
+    const parsedUiMode =
+      parsed.uiMode === 'odak'
+        ? 'odak'
+        : parsed.uiMode === 'nobet'
+        ? 'nobet'
+        : 'akademi';
+
+    const rawMedcase =
+      parsed.medcase && typeof parsed.medcase === 'object'
+        ? (parsed.medcase as Partial<MedCaseProgressState>)
+        : {};
+    const rawStartedMap =
+      rawMedcase.dailyStartedCaseIdsByDate &&
+      typeof rawMedcase.dailyStartedCaseIdsByDate === 'object'
+        ? rawMedcase.dailyStartedCaseIdsByDate
+        : {};
+    const prunedStartedMap: Record<string, string[]> = {};
+    const todayMs = new Date(`${today}T12:00:00`).getTime();
+    for (const [k, list] of Object.entries(rawStartedMap)) {
+      if (!Array.isArray(list)) continue;
+      const kMs = new Date(`${k}T12:00:00`).getTime();
+      if (!Number.isNaN(kMs) && todayMs - kMs <= 31 * 24 * 60 * 60 * 1000) {
+        prunedStartedMap[k] = list.map(String);
+      }
+    }
+    const highestSeenDate =
+      typeof rawMedcase.highestSeenDate === 'string' &&
+      rawMedcase.highestSeenDate > today
+        ? rawMedcase.highestSeenDate
+        : today;
+
+    const rawSessionsByCaseId =
+      rawMedcase.sessionsByCaseId &&
+      typeof rawMedcase.sessionsByCaseId === 'object'
+        ? rawMedcase.sessionsByCaseId
+        : {};
+    const prunedSessionsByCaseId: Record<string, NonNullable<MedCaseProgressState['activeSession']>> = {};
+    for (const [cid, sess] of Object.entries(rawSessionsByCaseId)) {
+      if (
+        sess &&
+        typeof sess === 'object' &&
+        (sess.date === today || sess.date === highestSeenDate)
+      ) {
+        prunedSessionsByCaseId[cid] = sess;
+      }
+    }
+    const hydratedActive =
+      rawMedcase.activeSession &&
+      typeof rawMedcase.activeSession === 'object' &&
+      (rawMedcase.activeSession.date === today ||
+        rawMedcase.activeSession.date === highestSeenDate)
+        ? rawMedcase.activeSession
+        : null;
+    if (hydratedActive && !prunedSessionsByCaseId[hydratedActive.caseId]) {
+      prunedSessionsByCaseId[hydratedActive.caseId] = hydratedActive;
+    }
+
+    const hydratedMedcase: MedCaseProgressState = {
+      ...DEFAULT_MEDCASE_STATE,
+      ...rawMedcase,
+      highestSeenDate,
+      dailyStartedCaseIdsByDate: prunedStartedMap,
+      history: Array.isArray(rawMedcase.history) ? rawMedcase.history.slice(0, 100) : [],
+      unlockedBadgeIds: Array.isArray(rawMedcase.unlockedBadgeIds)
+        ? rawMedcase.unlockedBadgeIds.map(String)
+        : [],
+      activeSession: hydratedActive,
+      sessionsByCaseId: prunedSessionsByCaseId,
+      visualStyle: 'pixel',
+    };
+
     return {
       ...DEFAULT_STUDY_STATE,
       ...parsed,
@@ -304,7 +379,8 @@ export function loadStudyState(): TusStudyState {
       todayFreePearlUsed,
       todayFreeExamUsed,
       lastStudyDate: today,
-      uiMode: parsed.uiMode === 'odak' ? 'odak' : 'akademi',
+      uiMode: parsedUiMode,
+      medcase: hydratedMedcase,
       topicTours:
         parsed.topicTours && typeof parsed.topicTours === 'object'
           ? parsed.topicTours

@@ -1,4 +1,4 @@
-import { savePersistedProStatus } from './nativeBridge';
+import { savePersistedProStatus, savePersistedProTier } from './nativeBridge';
 
 const REDEEMED_COUPON_KEY = 'tus_akademi_redeemed_coupon_v1';
 
@@ -69,9 +69,11 @@ export function redeemGiftCoupon(rawCode: string): {
     // Ignore private-mode storage errors
   }
   savePersistedProStatus(true);
+  savePersistedProTier('lifetime');
 
   return {
     ok: true,
-    message: 'Hediye kodunuz doğrulandı! TUS Akademi PRO sınırsız aktif edildi.',
+    message:
+      'Hediye kodunuz doğrulandı! Ömür Boyu PRO (Günde 3 Klinik Nöbet) sınırsız aktif edildi.',
   };
 }
